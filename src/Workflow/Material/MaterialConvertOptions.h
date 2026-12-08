@@ -34,6 +34,8 @@ struct MaterialConvertOptions {
 
     /// Optional direct disk-path overrides keyed by normalized relative path (e.g. "materials/foo.vmt").
     QHash<QString, Core::Path::FilesystemPath> directAssetOverrides;
+    /// Optional local parent directories of external "materials/" hierarchies searched before Source 1 targets.
+    std::vector<Core::Path::FilesystemPath> localSearchRoots;
     /// Optional directories treated as virtual "materials/" roots for loose files outside a standard materials/ tree.
     std::vector<Core::Path::FilesystemPath> virtualMaterialRoots;
 

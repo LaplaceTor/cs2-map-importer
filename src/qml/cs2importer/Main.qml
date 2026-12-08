@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import "components"
 import "tabs"
 
 ApplicationWindow {
@@ -319,6 +320,213 @@ ApplicationWindow {
             }
         }
 
+        // Shared Header Row 1: Game Selectors (Source 1 <-> Source 2)
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            GameSelectorBox {
+                id: s1Box
+                objectName: "sharedS1Box"
+                titleText: qsTr("Source 1 Game")
+                gameTypesModel: window.gameViewModel ? window.gameViewModel.s1GameTypes : []
+                selectedType: window.gameViewModel ? window.gameViewModel.selectedS1Type : ""
+                gamePath: window.gameViewModel ? window.gameViewModel.s1GamePath : ""
+                gameTitle: window.gameViewModel ? window.gameViewModel.s1GameTitle : ""
+                isValid: window.gameViewModel ? window.gameViewModel.isS1Valid : false
+                isProcessing: (window.mainController ? window.mainController.isProcessing : false) || (window.gameViewModel ? window.gameViewModel.isDetecting : false)
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+
+                onTypeSelected: function(typeName) {
+                    if (window.gameViewModel) {
+                        window.gameViewModel.setSelectedS1Type(typeName)
+                    }
+                }
+                onBrowseClicked: {
+                    if (window.gameViewModel && (window.gameViewModel.selectedS1Type.toLowerCase() === "custom" || window.gameViewModel.selectedS1Type.toLowerCase() === "other")) {
+                        s1GameInfoDialog.open()
+                    } else {
+                        s1FolderDialog.open()
+                    }
+                }
+                onValidateClicked: window.confirmAndValidateS1()
+            }
+
+            Label {
+                text: "➡"
+                font.pixelSize: 32
+                Layout.preferredWidth: 32
+                Layout.alignment: Qt.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                color: palette.text
+            }
+
+            GameSelectorBox {
+                id: s2Box
+                objectName: "sharedS2Box"
+                titleText: qsTr("Counter-Strike 2")
+                gameTypesModel: window.gameViewModel ? window.gameViewModel.s2GameTypes : []
+                selectedType: window.gameViewModel ? window.gameViewModel.selectedS2Type : ""
+                gamePath: window.gameViewModel ? window.gameViewModel.s2GamePath : ""
+                gameTitle: window.gameViewModel ? window.gameViewModel.s2GameTitle : ""
+                isValid: window.gameViewModel ? window.gameViewModel.isS2Valid : false
+                isProcessing: (window.mainController ? window.mainController.isProcessing : false) || (window.gameViewModel ? window.gameViewModel.isDetecting : false)
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+
+                onTypeSelected: function(typeName) {
+                    if (window.gameViewModel) {
+                        window.gameViewModel.setSelectedS2Type(typeName)
+                    }
+                }
+                onBrowseClicked: s2FolderDialog.open()
+                onValidateClicked: window.confirmAndValidateS2()
+            }
+        }
+
+        // Shared Header Row 2: Addon Name row (shared across all tabs)
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
+            spacing: 8
+
+            Label {
+                text: qsTr("ADDON NAME:")
+                font.bold: true
+                color: palette.windowText
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            ComboBox {
+                id: addonCombo
+                objectName: "addonCombo"
+                visible: !(window.gameViewModel && window.gameViewModel.isCreatingNewAddon)
+                model: window.gameViewModel ? window.gameViewModel.s2AddonsList : []
+                enabled: !(window.mainController && window.mainController.isProcessing)
+                Layout.fillWidth: true
+                Layout.preferredHeight: 28
+
+                function syncCurrentIndex() {
+                    if (!model || model.length === 0) {
+                        currentIndex = -1
+                        return
+                    }
+                    let selected = window.gameViewModel ? window.gameViewModel.selectedAddon : ""
+                    let idx = model.indexOf(selected)
+                    currentIndex = idx >= 0 ? idx : 0
+                }
+
+                Component.onCompleted: syncCurrentIndex()
+                onModelChanged: syncCurrentIndex()
+
+                Connections {
+                    target: window.gameViewModel
+                    function onSelectedAddonChanged() {
+                        addonCombo.syncCurrentIndex()
+                    }
+                    function onS2AddonsListChanged() {
+                        addonCombo.syncCurrentIndex()
+                    }
+                    function onIsCreatingNewAddonChanged() {
+                        addonCombo.syncCurrentIndex()
+                    }
+                }
+
+                contentItem: Text {
+                    text: addonCombo.displayText
+                    font: addonCombo.font
+                    color: addonCombo.palette.text
+                    leftPadding: 8
+                    rightPadding: addonCombo.indicator ? addonCombo.indicator.width + 8 : 20
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignLeft
+                    elide: Text.ElideRight
+                }
+
+                onActivated: {
+                    if (window.gameViewModel) {
+                        window.gameViewModel.setSelectedAddon(currentText)
+                    }
+                }
+            }
+
+            TextField {
+                id: addonField
+                objectName: "addonField"
+                visible: window.gameViewModel ? window.gameViewModel.isCreatingNewAddon : false
+                placeholderText: qsTr("Addon Name")
+                font.pixelSize: 12
+                leftPadding: 8
+                rightPadding: 8
+                horizontalAlignment: TextInput.AlignLeft
+                verticalAlignment: TextInput.AlignVCenter
+                enabled: !(window.mainController && window.mainController.isProcessing)
+                Layout.fillWidth: true
+                Layout.preferredHeight: 28
+
+                function syncTextFromModel() {
+                    if (!window.gameViewModel) {
+                        return
+                    }
+                    let targetText = window.gameViewModel.isCreatingNewAddon ? window.gameViewModel.selectedAddon : ""
+                    if (text !== targetText) {
+                        text = targetText
+                    }
+                }
+
+                Component.onCompleted: syncTextFromModel()
+
+                Connections {
+                    target: window.gameViewModel
+                    function onSelectedAddonChanged() {
+                        addonField.syncTextFromModel()
+                    }
+                    function onIsCreatingNewAddonChanged() {
+                        addonField.syncTextFromModel()
+                    }
+                }
+
+                onTextChanged: {
+                    if (window.gameViewModel && window.gameViewModel.isCreatingNewAddon
+                        && window.gameViewModel.selectedAddon !== text) {
+                        window.gameViewModel.setSelectedAddon(text)
+                    }
+                }
+            }
+
+            StyledCheckBox {
+                id: createNewCheck
+                objectName: "createNewAddonCheck"
+                text: qsTr("NEW")
+                enabled: !(window.mainController && window.mainController.isProcessing) &&
+                         (window.gameViewModel ? window.gameViewModel.s2AddonsList.length > 0 : false)
+                Layout.alignment: Qt.AlignVCenter
+
+                function syncChecked() {
+                    let target = window.gameViewModel ? window.gameViewModel.isCreatingNewAddon : false
+                    if (checked !== target) {
+                        checked = target
+                    }
+                }
+
+                Component.onCompleted: syncChecked()
+
+                Connections {
+                    target: window.gameViewModel
+                    function onIsCreatingNewAddonChanged() {
+                        createNewCheck.syncChecked()
+                    }
+                }
+
+                onToggled: {
+                    if (window.gameViewModel) {
+                        window.gameViewModel.setIsCreatingNewAddon(checked)
+                    }
+                }
+            }
+        }
+
         // Center Content Stack
         StackLayout {
             id: contentStack
@@ -331,17 +539,7 @@ ApplicationWindow {
                 gameViewModel: window.gameViewModel
                 mainController: window.mainController
 
-                onRequestBrowseS1: {
-                    if (window.gameViewModel && (window.gameViewModel.selectedS1Type.toLowerCase() === "custom" || window.gameViewModel.selectedS1Type.toLowerCase() === "other")) {
-                        s1GameInfoDialog.open()
-                    } else {
-                        s1FolderDialog.open()
-                    }
-                }
-                onRequestBrowseS2: s2FolderDialog.open()
                 onRequestBrowseMap: mapFileDialog.open()
-                onRequestValidateS1: window.confirmAndValidateS1()
-                onRequestValidateS2: window.confirmAndValidateS2()
             }
 
             ModelTab {
@@ -349,19 +547,9 @@ ApplicationWindow {
                 gameViewModel: window.gameViewModel
                 mainController: window.mainController
 
-                onRequestBrowseS1: {
-                    if (window.gameViewModel && (window.gameViewModel.selectedS1Type.toLowerCase() === "custom" || window.gameViewModel.selectedS1Type.toLowerCase() === "other")) {
-                        s1GameInfoDialog.open()
-                    } else {
-                        s1FolderDialog.open()
-                    }
-                }
-                onRequestBrowseS2: s2FolderDialog.open()
                 onRequestBrowseMdl: mdlFileDialog.open()
                 onRequestBrowseMdlFolder: mdlFolderDialog.open()
                 onEmptyFolderEncountered: window.showEmptyFolderAlert(".mdl")
-                onRequestValidateS1: window.confirmAndValidateS1()
-                onRequestValidateS2: window.confirmAndValidateS2()
             }
 
             ParticleTab {
@@ -369,19 +557,9 @@ ApplicationWindow {
                 gameViewModel: window.gameViewModel
                 mainController: window.mainController
 
-                onRequestBrowseS1: {
-                    if (window.gameViewModel && (window.gameViewModel.selectedS1Type.toLowerCase() === "custom" || window.gameViewModel.selectedS1Type.toLowerCase() === "other")) {
-                        s1GameInfoDialog.open()
-                    } else {
-                        s1FolderDialog.open()
-                    }
-                }
-                onRequestBrowseS2: s2FolderDialog.open()
                 onRequestBrowsePcf: pcfFileDialog.open()
                 onRequestBrowsePcfFolder: pcfFolderDialog.open()
                 onEmptyFolderEncountered: window.showEmptyFolderAlert(".pcf")
-                onRequestValidateS1: window.confirmAndValidateS1()
-                onRequestValidateS2: window.confirmAndValidateS2()
             }
 
             MaterialTab {
@@ -389,19 +567,9 @@ ApplicationWindow {
                 gameViewModel: window.gameViewModel
                 mainController: window.mainController
 
-                onRequestBrowseS1: {
-                    if (window.gameViewModel && (window.gameViewModel.selectedS1Type.toLowerCase() === "custom" || window.gameViewModel.selectedS1Type.toLowerCase() === "other")) {
-                        s1GameInfoDialog.open()
-                    } else {
-                        s1FolderDialog.open()
-                    }
-                }
-                onRequestBrowseS2: s2FolderDialog.open()
                 onRequestBrowseVmt: vmtFileDialog.open()
                 onRequestBrowseVmtFolder: vmtFolderDialog.open()
                 onEmptyFolderEncountered: window.showEmptyFolderAlert(".vmt")
-                onRequestValidateS1: window.confirmAndValidateS1()
-                onRequestValidateS2: window.confirmAndValidateS2()
             }
         }
 

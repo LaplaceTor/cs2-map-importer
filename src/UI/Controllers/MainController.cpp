@@ -265,6 +265,7 @@ void MainController::startMaterialConversion(
     const QString& cs2BaseDir,
     const QString& addonName,
     const QStringList& sourceVmtPaths,
+    bool overwriteNativeAssets,
     const QString& s1GameType,
     const QString& s1GameInfoDir
 ) {
@@ -284,7 +285,7 @@ void MainController::startMaterialConversion(
     request.gameId = s1GameType;
     request.sourceVmtPaths = sourceVmtPaths;
     request.preserveDetailViaComplex = true;
-    request.overwriteNativeAssets = false;
+    request.overwriteNativeAssets = overwriteNativeAssets;
     request.compileResources = true;
     request.regularMaterialsOnly = true;
 

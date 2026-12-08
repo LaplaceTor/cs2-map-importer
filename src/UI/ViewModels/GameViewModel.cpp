@@ -246,12 +246,17 @@ void GameViewModel::setSelectedS2Type(const QString& typeId) {
         m_isS2Valid = false;
         m_s2AddonsList.clear();
         m_selectedAddon.clear();
+        const bool wasCreatingNew = m_isCreatingNewAddon;
+        m_isCreatingNewAddon = false;
 
         emit s2GamePathChanged();
         emit s2GameTitleChanged();
         emit s2ValidityChanged();
         emit s2AddonsListChanged();
         emit selectedAddonChanged();
+        if (wasCreatingNew) {
+            emit isCreatingNewAddonChanged();
+        }
     }
 }
 
@@ -365,6 +370,25 @@ void GameViewModel::setSelectedAddon(const QString& addon) {
     }
 }
 
+void GameViewModel::setIsCreatingNewAddon(bool creating) {
+    const bool effectiveCreating = m_s2AddonsList.isEmpty() ? true : creating;
+    if (m_isCreatingNewAddon != effectiveCreating) {
+        m_isCreatingNewAddon = effectiveCreating;
+        emit isCreatingNewAddonChanged();
+    }
+
+    if (m_isCreatingNewAddon) {
+        if (!m_selectedAddon.isEmpty() && m_s2AddonsList.contains(m_selectedAddon)) {
+            setSelectedAddon(QString());
+        }
+    } else {
+        if (!m_s2AddonsList.isEmpty()
+            && (m_selectedAddon.isEmpty() || !m_s2AddonsList.contains(m_selectedAddon))) {
+            setSelectedAddon(m_s2AddonsList.first());
+        }
+    }
+}
+
 void GameViewModel::refreshS2Addons() {
     if (!m_envService) {
         return;
@@ -394,12 +418,26 @@ void GameViewModel::applyAddonsResult(const QStringList& addons) {
     m_s2AddonsList = addons;
     emit s2AddonsListChanged();
 
-    if (!m_s2AddonsList.isEmpty()) {
-        if (m_selectedAddon.isEmpty() || !m_s2AddonsList.contains(m_selectedAddon)) {
-            setSelectedAddon(m_s2AddonsList.first());
+    if (m_s2AddonsList.isEmpty()) {
+        if (!m_isCreatingNewAddon) {
+            m_isCreatingNewAddon = true;
+            emit isCreatingNewAddonChanged();
         }
-    } else {
-        setSelectedAddon(QString());
+        return;
+    }
+
+    if (m_isCreatingNewAddon) {
+        // Preserve user's in-progress NEW addon name across background refreshes.
+        // If nothing has been typed yet (e.g. initial startup auto-detect), exit NEW mode.
+        if (!m_selectedAddon.trimmed().isEmpty()) {
+            return;
+        }
+        m_isCreatingNewAddon = false;
+        emit isCreatingNewAddonChanged();
+    }
+
+    if (m_selectedAddon.isEmpty() || !m_s2AddonsList.contains(m_selectedAddon)) {
+        setSelectedAddon(m_s2AddonsList.first());
     }
 }
 

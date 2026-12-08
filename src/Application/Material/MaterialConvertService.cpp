@@ -70,6 +70,18 @@ MaterialConvertRequest sanitizeRequest(const MaterialConvertRequest& request)
     return cleaned;
 }
 
+QString normalizeSearchRoot(QString root)
+{
+    root.replace(u'\\', u'/');
+    while (root.size() > 3 && root.endsWith(u'/')) {
+        root.chop(1);
+    }
+    if (root.size() == 2 && root.at(0).isLetter() && root.at(1) == u':') {
+        root.append(u'/');
+    }
+    return root;
+}
+
 void resolveLocalVmtInputs(
     const QStringList& sourceVmtPaths,
     Workflow::Material::MaterialConvertOptions& options,
@@ -121,35 +133,75 @@ void resolveLocalVmtInputs(
         }
     }
 
-    std::vector<Domain::Game::SearchTarget> highPriorityTargets;
-    QSet<QString> seenHighPriorityRoots;
+    QSet<QString> knownS1DirRoots;
+    for (const auto& target : options.searchTargets) {
+        if (target.isDirectory() && !target.path().isEmpty()) {
+            knownS1DirRoots.insert(normalizeSearchRoot(target.path().toString()).toLower());
+        }
+    }
+
+    QSet<QString> seenLocalRoots;
+    for (const auto& existingRoot : options.localSearchRoots) {
+        if (!existingRoot.isEmpty()) {
+            seenLocalRoots.insert(normalizeSearchRoot(existingRoot.toString()).toLower());
+        }
+    }
     QSet<QString> seenVirtualRoots;
+    for (const auto& existingVRoot : options.virtualMaterialRoots) {
+        if (!existingVRoot.isEmpty()) {
+            seenVirtualRoots.insert(normalizeSearchRoot(existingVRoot.toString()).toLower());
+        }
+    }
     QSet<QString> seenMaterialRelPaths;
     for (const QString& existing : options.materialRelativePaths) {
         seenMaterialRelPaths.insert(existing.trimmed().toLower());
     }
+
+    auto registerLocalRoot = [&](const QString& candidateRoot) {
+        const QString normalizedRoot = normalizeSearchRoot(candidateRoot);
+        const QString rootKey = normalizedRoot.toLower();
+        if (normalizedRoot.isEmpty() || knownS1DirRoots.contains(rootKey) || seenLocalRoots.contains(rootKey)) {
+            return;
+        }
+        seenLocalRoots.insert(rootKey);
+        options.localSearchRoots.emplace_back(normalizedRoot);
+        context.info(
+            MaterialConvertService::tr("Using local virtual Source 1 root: %1").arg(normalizedRoot));
+    };
 
     for (const QString& absPath : expandedFiles) {
         QString slashPath = absPath;
         slashPath.replace(u'\\', u'/');
         const QStringList parts = slashPath.split(u'/', Qt::KeepEmptyParts);
 
-        int materialsSegIdx = -1;
-        for (int i = parts.size() - 2; i >= 0; --i) {
+        QVector<int> materialsIndices;
+        for (int i = 1; i <= parts.size() - 2; ++i) {
             if (parts.at(i).compare(QStringLiteral("materials"), Qt::CaseInsensitive) == 0) {
-                materialsSegIdx = i;
-                break;
+                materialsIndices.append(i);
             }
         }
 
-        if (materialsSegIdx > 0) {
-            const QString searchRoot = parts.mid(0, materialsSegIdx).join(u'/');
-            const QString relPath = parts.mid(materialsSegIdx).join(u'/').toLower();
-            const QString rootKey = searchRoot.toLower();
-            if (!searchRoot.isEmpty() && !seenHighPriorityRoots.contains(rootKey)) {
-                seenHighPriorityRoots.insert(rootKey);
-                highPriorityTargets.push_back(
-                    Domain::Game::SearchTarget::makeDirectory(Core::Path::FilesystemPath(searchRoot)));
+        if (!materialsIndices.isEmpty()) {
+            int primaryIdx = materialsIndices.last();
+            for (const int idx : materialsIndices) {
+                const QString candidateKey = normalizeSearchRoot(parts.mid(0, idx).join(u'/')).toLower();
+                if (knownS1DirRoots.contains(candidateKey)) {
+                    primaryIdx = idx;
+                    break;
+                }
+            }
+
+            registerLocalRoot(parts.mid(0, primaryIdx).join(u'/'));
+            for (int k = materialsIndices.size() - 1; k >= 0; --k) {
+                const int idx = materialsIndices.at(k);
+                if (idx != primaryIdx) {
+                    registerLocalRoot(parts.mid(0, idx).join(u'/'));
+                }
+            }
+
+            const QString relPath = parts.mid(primaryIdx).join(u'/').toLower();
+            if (!options.directAssetOverrides.contains(relPath)) {
+                options.directAssetOverrides.insert(relPath, Core::Path::FilesystemPath(absPath));
             }
             if (!seenMaterialRelPaths.contains(relPath)) {
                 seenMaterialRelPaths.insert(relPath);
@@ -158,7 +210,7 @@ void resolveLocalVmtInputs(
         } else {
             // Fallback for loose VMTs located outside any "materials/" directory hierarchy.
             const QFileInfo fi(absPath);
-            const QString parentDir = fi.absolutePath();
+            const QString parentDir = normalizeSearchRoot(fi.absolutePath());
             const QString parentKey = parentDir.toLower();
             if (!parentDir.isEmpty() && !seenVirtualRoots.contains(parentKey)) {
                 seenVirtualRoots.insert(parentKey);
@@ -192,13 +244,6 @@ void resolveLocalVmtInputs(
                     "VMT '%1' is outside a 'materials/' folder; mapping as '%2' and treating its directory as a virtual materials root")
                     .arg(absPath, relPath));
         }
-    }
-
-    if (!highPriorityTargets.empty()) {
-        options.searchTargets.insert(
-            options.searchTargets.begin(),
-            std::make_move_iterator(highPriorityTargets.begin()),
-            std::make_move_iterator(highPriorityTargets.end()));
     }
 }
 

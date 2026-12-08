@@ -288,6 +288,37 @@ public:
             return readLoosePath(overrideIt.value());
         }
 
+        // Priority 1: Local virtual Source 1 roots (parent dirs of external "materials/" hierarchies)
+        for (const auto& localRoot : m_options.localSearchRoots) {
+            if (m_context.isCancelled()) {
+                return Core::Result<LoadedAsset>::cancelled(
+                    QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
+            }
+            const auto resolvedOpt = localRoot.resolveBelow(normalizedKey);
+            if (resolvedOpt.has_value() && resolvedOpt->exists()) {
+                return readLoosePath(*resolvedOpt);
+            }
+        }
+
+        // Priority 2: Virtual "materials/" roots for loose files outside any "materials/" hierarchy
+        if (normalizedKey.startsWith(QStringLiteral("materials/"))
+            && !m_options.virtualMaterialRoots.empty()) {
+            const QString subRel = normalizedKey.mid(10);
+            if (!subRel.isEmpty()) {
+                for (const auto& vRoot : m_options.virtualMaterialRoots) {
+                    if (m_context.isCancelled()) {
+                        return Core::Result<LoadedAsset>::cancelled(
+                            QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
+                    }
+                    const auto resolvedOpt = vRoot.resolveBelow(subRel);
+                    if (resolvedOpt.has_value() && resolvedOpt->exists()) {
+                        return readLoosePath(*resolvedOpt);
+                    }
+                }
+            }
+        }
+
+        // Priority 3: Configured Source 1 search targets (directories + VPKs)
         auto locateRes = Domain::Asset::AssetLocateStrategy::locate(
             relativePath,
             m_options.searchTargets,
@@ -304,20 +335,6 @@ public:
         }
 
         const auto& outcome = locateRes.value();
-        if (outcome.kind == Domain::Asset::AssetMatchKind::NotFound
-            && normalizedKey.startsWith(QStringLiteral("materials/"))
-            && !m_options.virtualMaterialRoots.empty()) {
-            const QString subRel = normalizedKey.mid(10);
-            if (!subRel.isEmpty()) {
-                for (const auto& vRoot : m_options.virtualMaterialRoots) {
-                    const auto resolvedOpt = vRoot.resolveBelow(subRel);
-                    if (resolvedOpt.has_value() && resolvedOpt->exists()) {
-                        return readLoosePath(*resolvedOpt);
-                    }
-                }
-            }
-        }
-
         if (outcome.kind == Domain::Asset::AssetMatchKind::NativeCs2
             || outcome.kind == Domain::Asset::AssetMatchKind::NotFound
             || !outcome.location.has_value()) {
@@ -497,12 +514,21 @@ public:
             return Core::Result<QImage>::failure(loadedRes.error(), loadedRes.message());
         }
         if (loadedRes.value().kind == Domain::Asset::AssetMatchKind::NotFound) {
+            const QString localRoots = formatSearchedLocalRoots();
+            const QString details = localRoots.isEmpty()
+                ? normalizedVtfPath
+                : QStringLiteral("%1 (searched local roots: %2)").arg(normalizedVtfPath, localRoots);
+            if (!localRoots.isEmpty() && m_context.loggingContext()) {
+                m_context.loggingContext()->debug(
+                    QStringLiteral("VTF '%1' not found; searched local roots: %2")
+                        .arg(vtfAssetRelativePath(normalizedVtfPath), localRoots));
+            }
             return Core::Result<QImage>::failure(
                 Core::Error::ErrorCode::FileNotFound,
                 QCoreApplication::translate(
                     "MaterialConvertWorkflow",
                     "VTF texture not found: %1").arg(vtfAssetRelativePath(normalizedVtfPath)),
-                normalizedVtfPath);
+                details);
         }
 
         const QByteArray& bytes = loadedRes.value().bytes;
@@ -701,12 +727,21 @@ public:
             return Core::Result<CachedAtlasExport>::failure(loadedRes.error(), loadedRes.message());
         }
         if (loadedRes.value().kind == Domain::Asset::AssetMatchKind::NotFound) {
+            const QString localRoots = formatSearchedLocalRoots();
+            const QString details = localRoots.isEmpty()
+                ? sourceVtfPath
+                : QStringLiteral("%1 (searched local roots: %2)").arg(sourceVtfPath, localRoots);
+            if (!localRoots.isEmpty() && m_context.loggingContext()) {
+                m_context.loggingContext()->debug(
+                    QStringLiteral("VTF '%1' not found; searched local roots: %2")
+                        .arg(vtfAssetRelativePath(sourceVtfPath), localRoots));
+            }
             return Core::Result<CachedAtlasExport>::failure(
                 Core::Error::ErrorCode::FileNotFound,
                 QCoreApplication::translate(
                     "MaterialConvertWorkflow",
                     "VTF texture not found: %1").arg(vtfAssetRelativePath(sourceVtfPath)),
-                sourceVtfPath);
+                details);
         }
 
         const QByteArray& bytes = loadedRes.value().bytes;
@@ -831,6 +866,12 @@ public:
             return Core::Result<void>::cancelled(vtfLoadedRes.message());
         }
         if (vtfLoadedRes.isFailure() || vtfLoadedRes.value().kind == Domain::Asset::AssetMatchKind::NotFound) {
+            const QString localRoots = formatSearchedLocalRoots();
+            if (!localRoots.isEmpty() && m_context.loggingContext()) {
+                m_context.loggingContext()->debug(
+                    QStringLiteral("Sprite VTF '%1' not found; searched local roots: %2")
+                        .arg(vtfAssetRelativePath(baseVtf), localRoots));
+            }
             const QString err = QCoreApplication::translate(
                 "MaterialConvertWorkflow",
                 "Failed to locate VTF '%1' for explicit sprite '%2'")
@@ -1672,6 +1713,22 @@ public:
     const QStringList& compilableFiles() const noexcept { return m_compilableFiles; }
 
 private:
+    QString formatSearchedLocalRoots() const
+    {
+        QStringList roots;
+        for (const auto& r : m_options.localSearchRoots) {
+            if (!r.isEmpty()) {
+                roots.append(r.toString());
+            }
+        }
+        for (const auto& r : m_options.virtualMaterialRoots) {
+            if (!r.isEmpty()) {
+                roots.append(r.toString() + QStringLiteral(" (virtual materials root)"));
+            }
+        }
+        return roots.join(QStringLiteral("; "));
+    }
+
     struct CachedVmtSource {
         Domain::Asset::AssetMatchKind kind = Domain::Asset::AssetMatchKind::NotFound;
         QByteArray bytes;

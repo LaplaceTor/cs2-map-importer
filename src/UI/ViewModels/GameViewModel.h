@@ -33,6 +33,7 @@ class GameViewModel : public QObject {
     Q_PROPERTY(bool isS2Valid READ isS2Valid NOTIFY s2ValidityChanged)
     Q_PROPERTY(QStringList s2AddonsList READ s2AddonsList NOTIFY s2AddonsListChanged)
     Q_PROPERTY(QString selectedAddon READ selectedAddon WRITE setSelectedAddon NOTIFY selectedAddonChanged)
+    Q_PROPERTY(bool isCreatingNewAddon READ isCreatingNewAddon WRITE setIsCreatingNewAddon NOTIFY isCreatingNewAddonChanged)
     Q_PROPERTY(bool isVpkLeaseHeld READ isVpkLeaseHeld NOTIFY vpkLeaseStateChanged)
 
     // Detection State
@@ -58,6 +59,7 @@ public:
     bool isS2Valid() const noexcept { return m_isS2Valid; }
     QStringList s2AddonsList() const noexcept { return m_s2AddonsList; }
     QString selectedAddon() const noexcept { return m_selectedAddon; }
+    bool isCreatingNewAddon() const noexcept { return m_isCreatingNewAddon; }
     bool isVpkLeaseHeld() const noexcept;
 
     void setEnvironmentService(Application::Environment::GameEnvironmentService* envService);
@@ -82,6 +84,7 @@ public slots:
     void validateS1InSteam();
     void validateS2InSteam();
     void setSelectedAddon(const QString& addon);
+    void setIsCreatingNewAddon(bool creating);
     void refreshS2Addons();
     void retryVpkSignatureLease();
 
@@ -98,6 +101,7 @@ signals:
     void s2ValidityChanged();
     void s2AddonsListChanged();
     void selectedAddonChanged();
+    void isCreatingNewAddonChanged();
 
     void isDetectingChanged();
     void detectionFinished();
@@ -127,6 +131,7 @@ private:
     bool m_isS2Valid = false;
     QStringList m_s2AddonsList;
     QString m_selectedAddon;
+    bool m_isCreatingNewAddon = false;
     Application::Environment::GameInstallationInfo m_s2Installation;
 
     std::unique_ptr<Application::Environment::GameEnvironmentService> m_ownedEnvService;

@@ -69,6 +69,7 @@ public:
         const QString& cs2BaseDir,
         const QString& addonName,
         const QStringList& sourceVmtPaths,
+        bool overwriteNativeAssets = true,
         const QString& s1GameType = QString(),
         const QString& s1GameInfoDir = QString()
     );

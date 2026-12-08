@@ -42,10 +42,28 @@ GroupBox {
             id: typeCombo
             visible: root.gameTypesModel && root.gameTypesModel.length > 1
             model: root.gameTypesModel
-            currentIndex: Math.max(0, model ? model.indexOf(root.selectedType) : 0)
             enabled: !root.isProcessing && root.gameTypesModel.length > 1
             Layout.fillWidth: true
             Layout.preferredHeight: 28
+
+            function syncCurrentIndex() {
+                if (!model || model.length === 0) {
+                    currentIndex = -1
+                    return
+                }
+                let idx = model.indexOf(root.selectedType)
+                currentIndex = idx >= 0 ? idx : 0
+            }
+
+            Component.onCompleted: syncCurrentIndex()
+            onModelChanged: syncCurrentIndex()
+
+            Connections {
+                target: root
+                function onSelectedTypeChanged() {
+                    typeCombo.syncCurrentIndex()
+                }
+            }
 
             contentItem: Text {
                 text: typeCombo.displayText
