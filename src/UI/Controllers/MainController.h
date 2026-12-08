@@ -23,6 +23,7 @@ class MainController : public QObject {
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
     Q_PROPERTY(bool isProcessing READ isProcessing NOTIFY isProcessingChanged)
+    Q_PROPERTY(bool isScanningMap READ isScanningMap NOTIFY isScanningMapChanged)
     Q_PROPERTY(bool canStart READ canStart NOTIFY canStartChanged)
 
 public:
@@ -47,6 +48,7 @@ public:
     QString appVersion() const;
 
     bool isProcessing() const noexcept { return m_isProcessing; }
+    bool isScanningMap() const noexcept { return m_isScanningMap; }
     bool canStart() const noexcept { return m_canStart; }
 
     Q_INVOKABLE QStringList expandSourcePaths(
@@ -64,14 +66,21 @@ public:
         const QString& s1GameInfoDir = QString()
     );
 
+    Q_INVOKABLE void scanMapMaterials(
+        const QStringList& mapPaths,
+        const QString& source1GameDir = QString(),
+        const QString& s1GameInfoDir = QString()
+    );
+
     Q_INVOKABLE void startMaterialConversion(
         const QString& source1GameDir,
         const QString& cs2BaseDir,
         const QString& addonName,
         const QStringList& sourceVmtPaths,
-        bool overwriteNativeAssets = true,
+        bool overwriteNativeAssets = false,
         const QString& s1GameType = QString(),
-        const QString& s1GameInfoDir = QString()
+        const QString& s1GameInfoDir = QString(),
+        const QStringList& extraPackArchives = QStringList()
     );
 
     void setParticleImportService(std::shared_ptr<Application::Particle::ParticleImportService> service) noexcept {
@@ -102,9 +111,14 @@ signals:
     void activeTabChanged();
     void themeChanged();
     void isProcessingChanged();
+    void isScanningMapChanged();
     void canStartChanged();
     void particleImportFailed(const QString& message);
     void materialConversionFailed(const QString& message);
+    void mapMaterialsScanned(
+        const QStringList& entries,
+        const QStringList& extraPackArchives,
+        const QStringList& warnings);
     void alertRequested(const QString& title, const QString& message);
     void logWindowToggleRequested();
 
@@ -114,6 +128,7 @@ private:
     int m_activeTab = 0; // 0: Map, 1: Model, 2: Particle, 3: Material
     QString m_theme = QStringLiteral("system");
     bool m_isProcessing = false;
+    bool m_isScanningMap = false;
     bool m_canStart = false;
     UI::ViewModels::LogViewModel* m_logViewModel = nullptr;
     std::shared_ptr<Application::Particle::ParticleImportService> m_particleImportService;

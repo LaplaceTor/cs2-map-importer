@@ -60,6 +60,9 @@ ApplicationWindow {
                 logWindow.requestActivate()
             }
         }
+        function onMapMaterialsScanned(entries, extraPackArchives, warnings) {
+            materialTab.addMapEntries(entries, extraPackArchives)
+        }
     }
 
     Connections {
@@ -258,6 +261,26 @@ ApplicationWindow {
         }
     }
 
+    FileDialog {
+        id: materialMapFileDialog
+        title: qsTr("Select VMF or BSP Map Files")
+        nameFilters: ["Map files (*.vmf *.bsp)", "All files (*.*)"]
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            let paths = []
+            for (let i = 0; i < selectedFiles.length; ++i) {
+                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
+            }
+            if (window.mainController && paths.length > 0) {
+                window.mainController.scanMapMaterials(
+                    paths,
+                    window.gameViewModel ? window.gameViewModel.s1GamePath : "",
+                    window.gameViewModel ? window.gameViewModel.s1GameInfoDir : ""
+                )
+            }
+        }
+    }
+
     function showEmptyFolderAlert(extensionLabel) {
         alertDialog.title = qsTr("No Matching Files Found")
         alertDialog.text = qsTr("No %1 files were found in the selected folder or dropped items.").arg(extensionLabel)
@@ -281,7 +304,7 @@ ApplicationWindow {
         TabBar {
             id: navTabBar
             Layout.fillWidth: true
-            enabled: !(window.mainController && window.mainController.isProcessing)
+            enabled: !(window.mainController && (window.mainController.isProcessing || window.mainController.isScanningMap))
             currentIndex: window.mainController ? window.mainController.activeTab : 0
 
             onCurrentIndexChanged: {
@@ -569,6 +592,7 @@ ApplicationWindow {
 
                 onRequestBrowseVmt: vmtFileDialog.open()
                 onRequestBrowseVmtFolder: vmtFolderDialog.open()
+                onRequestBrowseMap: materialMapFileDialog.open()
                 onEmptyFolderEncountered: window.showEmptyFolderAlert(".vmt")
             }
         }

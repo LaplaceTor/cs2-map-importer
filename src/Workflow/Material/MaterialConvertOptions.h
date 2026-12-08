@@ -38,12 +38,16 @@ struct MaterialConvertOptions {
     std::vector<Core::Path::FilesystemPath> localSearchRoots;
     /// Optional directories treated as virtual "materials/" roots for loose files outside a standard materials/ tree.
     std::vector<Core::Path::FilesystemPath> virtualMaterialRoots;
+    /// Optional additional pack archives (e.g., source .bsp Pakfiles) searched before Source 1 targets.
+    std::vector<Core::Path::FilesystemPath> extraPackArchives;
 
     Domain::Material::MaterialTranslatePolicy translatePolicy;
     bool overwriteNativeAssets = false;
     bool compileResources = true;
     bool cleanupOnFailure = true;
     bool regularMaterialsOnly = false;
+    /// When true, explicit skyboxNames run on Track C even when regularMaterialsOnly is true.
+    bool allowExplicitSkyboxes = false;
 };
 
 /**

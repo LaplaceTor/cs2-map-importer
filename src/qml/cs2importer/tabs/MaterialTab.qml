@@ -9,10 +9,15 @@ Item {
     property QtObject gameViewModel: null
     property QtObject mainController: null
     property var selectedFiles: []
+    property var bspSourceMap: ({})
     property string selectedVmtPath: selectedFiles.length > 0 ? selectedFiles[0] : ""
+    readonly property bool isBusy: root.mainController
+        ? (root.mainController.isProcessing || root.mainController.isScanningMap)
+        : false
 
     signal requestBrowseVmt()
     signal requestBrowseVmtFolder()
+    signal requestBrowseMap()
     signal emptyFolderEncountered()
 
     function addFiles(newFiles) {
@@ -21,6 +26,70 @@ Item {
 
     function addFolder(folderPath) {
         return sourceFilesBox.addFolder(folderPath)
+    }
+
+    function addMapEntries(entries, extraPackArchives) {
+        if (!entries || entries.length === 0) {
+            return
+        }
+        sourceFilesBox.addFiles(entries)
+        if (extraPackArchives && extraPackArchives.length > 0) {
+            let nextMap = Object.assign({}, root.bspSourceMap)
+            for (let i = 0; i < extraPackArchives.length; ++i) {
+                let bspPath = extraPackArchives[i]
+                if (!bspPath) continue
+                let existing = nextMap[bspPath] ? nextMap[bspPath].slice() : []
+                let seen = {}
+                for (let j = 0; j < existing.length; ++j) {
+                    seen[existing[j]] = true
+                }
+                for (let k = 0; k < entries.length; ++k) {
+                    let key = entries[k].toLowerCase()
+                    if (!seen[key]) {
+                        seen[key] = true
+                        existing.push(key)
+                    }
+                }
+                nextMap[bspPath] = existing
+            }
+            root.bspSourceMap = nextMap
+        }
+        root.pruneBspSources()
+    }
+
+    function pruneBspSources() {
+        let activeKeys = {}
+        for (let i = 0; i < root.selectedFiles.length; ++i) {
+            activeKeys[root.selectedFiles[i].toLowerCase()] = true
+        }
+        let nextMap = {}
+        let changed = false
+        let bspPaths = Object.keys(root.bspSourceMap)
+        for (let i = 0; i < bspPaths.length; ++i) {
+            let bspPath = bspPaths[i]
+            let tracked = root.bspSourceMap[bspPath] || []
+            let remaining = []
+            for (let j = 0; j < tracked.length; ++j) {
+                if (activeKeys[tracked[j]]) {
+                    remaining.push(tracked[j])
+                }
+            }
+            if (remaining.length > 0) {
+                nextMap[bspPath] = remaining
+                if (remaining.length !== tracked.length) {
+                    changed = true
+                }
+            } else {
+                changed = true
+            }
+        }
+        if (changed) {
+            root.bspSourceMap = nextMap
+        }
+    }
+
+    function activeExtraPackArchives() {
+        return Object.keys(root.bspSourceMap)
     }
 
     ColumnLayout {
@@ -40,25 +109,34 @@ Item {
                 files: root.selectedFiles
                 allowedExtensions: [".vmt"]
                 allowFolders: true
+                allowMapImport: true
+                mapButtonToolTip: qsTr("Import referenced materials and skyboxes from VMF or BSP map files")
                 pathExpander: root.mainController
-                enabledState: !(root.mainController && root.mainController.isProcessing)
+                enabledState: !root.isBusy
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
 
                 onAddRequested: root.requestBrowseVmt()
                 onAddFolderRequested: root.requestBrowseVmtFolder()
+                onAddFromMapRequested: root.requestBrowseMap()
                 onEmptySelectionEncountered: root.emptyFolderEncountered()
                 onFilesChanged: root.selectedFiles = files
-                onFileRemoved: function(idx) { root.selectedFiles = files }
-                onClearRequested: root.selectedFiles = []
+                onFileRemoved: function(idx) {
+                    root.selectedFiles = files
+                    root.pruneBspSources()
+                }
+                onClearRequested: {
+                    root.selectedFiles = []
+                    root.bspSourceMap = ({})
+                }
             }
 
             GroupBox {
                 id: optionsBox
                 objectName: "materialOptionsBox"
                 title: qsTr("OPTIONS")
-                enabled: !(root.mainController && root.mainController.isProcessing)
+                enabled: !root.isBusy
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -90,7 +168,7 @@ Item {
                             objectName: "overwriteNativeMaterialsCheck"
                             width: parent.width
                             text: qsTr("Overwrite CS2 Native Materials")
-                            checked: true
+                            checked: false
                             ToolTip.text: qsTr("Converts selected VMT files even if Counter-Strike 2 already ships a native material at the same relative path.")
                             ToolTip.visible: hovered
                         }
@@ -112,7 +190,7 @@ Item {
                 objectName: "materialStartBtn"
                 text: qsTr("START")
                 font.bold: true
-                enabled: !(root.mainController && root.mainController.isProcessing) &&
+                enabled: !root.isBusy &&
                          (root.gameViewModel && root.gameViewModel.isS1Valid && root.gameViewModel.isS2Valid && root.selectedFiles.length > 0)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -134,7 +212,8 @@ Item {
                             root.selectedFiles,
                             overwriteNativeCheck.checked,
                             root.gameViewModel ? root.gameViewModel.selectedS1Type : "",
-                            root.gameViewModel ? root.gameViewModel.s1GameInfoDir : ""
+                            root.gameViewModel ? root.gameViewModel.s1GameInfoDir : "",
+                            root.activeExtraPackArchives()
                         )
                     }
                 }
@@ -145,7 +224,7 @@ Item {
                 objectName: "materialStopBtn"
                 text: qsTr("STOP")
                 font.bold: true
-                enabled: root.mainController && root.mainController.isProcessing
+                enabled: root.isBusy
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 

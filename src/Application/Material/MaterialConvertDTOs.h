@@ -15,12 +15,38 @@ struct MaterialConvertRequest : public Common::BaseImportRequest {
     QStringList materialRelativePaths;
     QStringList explicitSpriteVmtPaths;
     QStringList skyboxNames;
+    QStringList extraPackArchives;
     bool preserveDetailViaComplex = true;
     bool overwriteNativeAssets = false;
     bool compileResources = true;
     bool regularMaterialsOnly = false;
+    bool allowExplicitSkyboxes = false;
 
     bool operator==(const MaterialConvertRequest& other) const = default;
+};
+
+/**
+ * @brief User-level request DTO for scanning referenced materials and skyboxes from Source 1 map files.
+ */
+struct MapMaterialScanRequest {
+    QStringList mapPaths;
+    QString source1GameDir;
+    QString s1GameInfoDir;
+
+    bool operator==(const MapMaterialScanRequest& other) const = default;
+};
+
+/**
+ * @brief User-level outcome DTO of a map material scan operation.
+ */
+struct MapMaterialScanResultDTO {
+    QStringList materialRelativePaths;
+    QStringList skyboxNames;
+    QStringList extraPackArchives;
+    QStringList warnings;
+    int scannedMapCount = 0;
+
+    bool operator==(const MapMaterialScanResultDTO& other) const = default;
 };
 
 /**

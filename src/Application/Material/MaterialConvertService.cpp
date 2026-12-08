@@ -15,6 +15,7 @@
 #include "Core/Error/ErrorCode.h"
 #include "Core/Logging/TaskLoggingContext.h"
 #include "Domain/Game/GameInstallationResolver.h"
+#include "Domain/Map/MapAssetScanner.h"
 #include "Workflow/Common/ImportContext.h"
 #include "Workflow/Material/MaterialConvertOptions.h"
 #include "Workflow/Material/MaterialConvertWorkflow.h"
@@ -67,6 +68,7 @@ MaterialConvertRequest sanitizeRequest(const MaterialConvertRequest& request)
     cleaned.materialRelativePaths = cleanRelativeList(request.materialRelativePaths);
     cleaned.explicitSpriteVmtPaths = cleanRelativeList(request.explicitSpriteVmtPaths);
     cleaned.skyboxNames = cleanRelativeList(request.skyboxNames);
+    cleaned.extraPackArchives = cleanLocalPathList(request.extraPackArchives);
     return cleaned;
 }
 
@@ -326,7 +328,14 @@ Core::Result<MaterialConvertResultDTO> executeConversionInternal(
     options.materialRelativePaths = request.materialRelativePaths;
     if (!request.regularMaterialsOnly) {
         options.explicitSpriteVmtPaths = request.explicitSpriteVmtPaths;
+    }
+    if (!request.regularMaterialsOnly || request.allowExplicitSkyboxes) {
         options.skyboxNames = request.skyboxNames;
+    }
+    for (const QString& packPath : request.extraPackArchives) {
+        if (!packPath.isEmpty()) {
+            options.extraPackArchives.emplace_back(packPath);
+        }
     }
     options.translatePolicy.detailMode = request.preserveDetailViaComplex
         ? Domain::Material::DetailHandlingMode::PreserveViaComplex
@@ -335,6 +344,7 @@ Core::Result<MaterialConvertResultDTO> executeConversionInternal(
     options.compileResources = request.compileResources;
     options.cleanupOnFailure = true;
     options.regularMaterialsOnly = request.regularMaterialsOnly;
+    options.allowExplicitSkyboxes = request.allowExplicitSkyboxes;
 
     resolveLocalVmtInputs(request.sourceVmtPaths, options, context);
 
@@ -402,6 +412,7 @@ MaterialConvertService::MaterialConvertService(
 MaterialConvertService::~MaterialConvertService()
 {
     cancelCurrentConversion();
+    cancelCurrentMapScan();
 }
 
 Async::TaskHandle MaterialConvertService::convertMaterialsAsync(
@@ -451,10 +462,11 @@ Async::TaskHandle MaterialConvertService::convertMaterialsAsync(
 
     try {
         const MaterialConvertRequest cleanedRequest = sanitizeRequest(request);
+        const bool runSkyboxes = !cleanedRequest.regularMaterialsOnly || cleanedRequest.allowExplicitSkyboxes;
         const int totalItems = cleanedRequest.sourceVmtPaths.size()
             + cleanedRequest.materialRelativePaths.size()
             + (cleanedRequest.regularMaterialsOnly ? 0 : cleanedRequest.explicitSpriteVmtPaths.size())
-            + (cleanedRequest.regularMaterialsOnly ? 0 : cleanedRequest.skyboxNames.size());
+            + (runSkyboxes ? cleanedRequest.skyboxNames.size() : 0);
 
         QString logBaseName = QStringLiteral("materials_batch");
         QString taskName;
@@ -552,9 +564,222 @@ void MaterialConvertService::cancelCurrentConversion()
     }
 }
 
+void MaterialConvertService::cancelCurrentMapScan()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_activeScanHandle.isValid()) {
+        m_activeScanHandle.cancel();
+    }
+}
+
 bool MaterialConvertService::isConverting() const noexcept
 {
     return m_isConverting.load(std::memory_order_acquire);
+}
+
+bool MaterialConvertService::isScanningMap() const noexcept
+{
+    return m_isScanningMap.load(std::memory_order_acquire);
+}
+
+Async::TaskHandle MaterialConvertService::scanMapMaterialsAsync(
+    const MapMaterialScanRequest& request,
+    MapScanCallback callback)
+{
+    auto self = weak_from_this().lock();
+    if (!self) {
+        if (callback) {
+            callback(Core::Result<MapMaterialScanResultDTO>::failure(
+                Core::Error::ErrorCode::InvalidState,
+                tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations")));
+        }
+        return Async::TaskHandle{};
+    }
+
+    bool expected = false;
+    if (!m_isScanningMap.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        if (callback) {
+            callback(Core::Result<MapMaterialScanResultDTO>::failure(
+                Core::Error::ErrorCode::InvalidState,
+                tr("Another map material scan is already in progress")));
+        }
+        return Async::TaskHandle{};
+    }
+
+    QMetaObject::invokeMethod(
+        self.get(),
+        [self]() { emit self->isScanningMapChanged(true); },
+        Qt::QueuedConnection);
+
+    auto launchGuard = qScopeGuard([self]() {
+        if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
+            {
+                std::lock_guard<std::mutex> lock(self->m_mutex);
+                self->m_activeScanHandle = Async::TaskHandle{};
+            }
+            QMetaObject::invokeMethod(
+                self.get(),
+                [self]() { emit self->isScanningMapChanged(false); },
+                Qt::QueuedConnection);
+        }
+    });
+
+    try {
+        MapMaterialScanRequest cleaned;
+        cleaned.mapPaths = cleanLocalPathList(request.mapPaths);
+        cleaned.source1GameDir = Environment::GameEnvironmentService::cleanPath(request.source1GameDir);
+        cleaned.s1GameInfoDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
+
+        auto worker = [cleaned](
+                          const Async::SystemTaskLog& sysLog,
+                          Core::Async::CancellationToken token) -> Core::Result<MapMaterialScanResultDTO> {
+            if (cleaned.mapPaths.isEmpty()) {
+                return Core::Result<MapMaterialScanResultDTO>::failure(
+                    Core::Error::ErrorCode::InvalidArgument,
+                    tr("No map files were specified"));
+            }
+
+            Domain::Map::MapMaterialScanOptions scanOpts;
+            scanOpts.token = token;
+
+            QSet<QString> seenInstanceDirs;
+            auto appendMapsDir = [&](const QString& baseDir) {
+                if (baseDir.isEmpty()) {
+                    return;
+                }
+                const Core::Path::FilesystemPath mapsDir =
+                    Core::Path::FilesystemPath(baseDir) / QStringLiteral("maps");
+                if (mapsDir.exists() && mapsDir.isDirectory()) {
+                    const QString key = normalizeSearchRoot(mapsDir.toString()).toLower();
+                    if (!seenInstanceDirs.contains(key)) {
+                        seenInstanceDirs.insert(key);
+                        scanOpts.instanceSearchDirs.push_back(mapsDir);
+                    }
+                }
+            };
+            appendMapsDir(cleaned.s1GameInfoDir);
+            appendMapsDir(cleaned.source1GameDir);
+
+            MapMaterialScanResultDTO dto;
+            QSet<QString> seenMaterials;
+            QSet<QString> seenSkyboxes;
+            QSet<QString> seenPacks;
+            QString firstErrorMsg;
+            Core::Error::Error firstError;
+
+            for (const QString& mapPath : cleaned.mapPaths) {
+                if (token.isCancelled()) {
+                    return Core::Result<MapMaterialScanResultDTO>::cancelled(
+                        tr("Map material scan was cancelled"));
+                }
+
+                auto scanRes = Domain::Map::MapAssetScanner::scanMaterials(
+                    Core::Path::FilesystemPath(mapPath),
+                    scanOpts);
+                if (scanRes.isCancelled()) {
+                    return Core::Result<MapMaterialScanResultDTO>::cancelled(scanRes.message());
+                }
+                if (scanRes.isFailure()) {
+                    const QString warn = tr("Failed to scan map '%1': %2").arg(mapPath, scanRes.message());
+                    sysLog.warning(warn);
+                    dto.warnings.append(warn);
+                    if (firstErrorMsg.isEmpty()) {
+                        firstErrorMsg = scanRes.message();
+                        firstError = scanRes.error();
+                    }
+                    continue;
+                }
+
+                const auto& single = scanRes.value();
+                dto.scannedMapCount += 1;
+                for (const QString& mat : single.materialRelativePaths) {
+                    if (!seenMaterials.contains(mat)) {
+                        seenMaterials.insert(mat);
+                        dto.materialRelativePaths.append(mat);
+                    }
+                }
+                for (const QString& sky : single.skyboxNames) {
+                    if (!seenSkyboxes.contains(sky)) {
+                        seenSkyboxes.insert(sky);
+                        dto.skyboxNames.append(sky);
+                    }
+                }
+                for (const QString& w : single.warnings) {
+                    dto.warnings.append(w);
+                    sysLog.warning(w);
+                }
+                if (single.isBsp) {
+                    const QString packKey = mapPath.toLower();
+                    if (!seenPacks.contains(packKey)) {
+                        seenPacks.insert(packKey);
+                        dto.extraPackArchives.append(mapPath);
+                    }
+                }
+            }
+
+            if (dto.scannedMapCount == 0) {
+                return Core::Result<MapMaterialScanResultDTO>::failure(
+                    firstError.isSuccess() ? Core::Error::Error(Core::Error::ErrorCode::OperationFailed, firstErrorMsg) : firstError,
+                    firstErrorMsg.isEmpty() ? tr("Failed to scan selected map files") : firstErrorMsg);
+            }
+
+            sysLog.info(QStringLiteral("Scanned %1 map(s): %2 material(s), %3 skybox(es), %4 BSP pack(s)")
+                .arg(dto.scannedMapCount)
+                .arg(dto.materialRelativePaths.size())
+                .arg(dto.skyboxNames.size())
+                .arg(dto.extraPackArchives.size()));
+
+            return Core::Result<MapMaterialScanResultDTO>::success(std::move(dto));
+        };
+
+        auto completionCallback = [self, cb = std::move(callback)](
+                                      const Core::Result<MapMaterialScanResultDTO>& result) {
+            if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
+                {
+                    std::lock_guard<std::mutex> lock(self->m_mutex);
+                    self->m_activeScanHandle = Async::TaskHandle{};
+                }
+                QMetaObject::invokeMethod(
+                    self.get(),
+                    [self]() { emit self->isScanningMapChanged(false); },
+                    Qt::QueuedConnection);
+            }
+            if (cb) {
+                cb(result);
+            }
+        };
+
+        Async::TaskHandle handle = Async::AsyncTaskRunner::runSystemTask<MapMaterialScanResultDTO>(
+            QStringLiteral("Scan Map Materials"),
+            self.get(),
+            std::move(worker),
+            std::move(completionCallback),
+            QThreadPool::globalInstance());
+
+        launchGuard.dismiss();
+
+        if (handle.isValid()) {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_isScanningMap.load(std::memory_order_acquire)) {
+                m_activeScanHandle = handle;
+            }
+        }
+        return handle;
+    } catch (const std::exception& ex) {
+        if (callback) {
+            callback(Core::Result<MapMaterialScanResultDTO>::failure(
+                Core::Error::ErrorCode::OperationFailed,
+                tr("Failed to start map material scan: %1").arg(QString::fromUtf8(ex.what()))));
+        }
+        return Async::TaskHandle{};
+    } catch (...) {
+        if (callback) {
+            callback(Core::Result<MapMaterialScanResultDTO>::failure(
+                Core::Error::ErrorCode::Unknown,
+                tr("Failed to start map material scan due to an unknown exception")));
+        }
+        return Async::TaskHandle{};
+    }
 }
 
 std::shared_ptr<Common::ImportPrerequisiteService> MaterialConvertService::prerequisiteService() const

@@ -318,6 +318,59 @@ public:
             }
         }
 
+        // Priority 2.5: Extra pack archives (e.g., source .bsp embedded Pakfiles) before Source 1 targets
+        for (const auto& packPath : m_options.extraPackArchives) {
+            if (m_context.isCancelled()) {
+                return Core::Result<LoadedAsset>::cancelled(
+                    QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
+            }
+            if (packPath.isEmpty() || !packPath.exists()) {
+                continue;
+            }
+            const QString packKey = packPath.toString().toLower();
+            if (m_failedExtraPacks.contains(packKey)) {
+                continue;
+            }
+
+            auto archiveRes = m_pool.getOrOpen(packPath, m_context.token());
+            if (archiveRes.isCancelled()) {
+                return Core::Result<LoadedAsset>::cancelled(archiveRes.message());
+            }
+            if (archiveRes.isFailure()) {
+                m_failedExtraPacks.insert(packKey);
+                const QString warn = QCoreApplication::translate(
+                    "MaterialConvertWorkflow",
+                    "Unable to open embedded pack archive '%1' (%2); falling back to Source 1 search targets")
+                    .arg(packPath.toString(), archiveRes.message());
+                m_result.warnings.append(warn);
+                m_context.warning(warn);
+                continue;
+            }
+
+            auto hasRes = archiveRes.value()->hasEntry(normalizedKey, m_context.token());
+            if (hasRes.isCancelled()) {
+                return Core::Result<LoadedAsset>::cancelled(hasRes.message());
+            }
+            if (hasRes.isFailure()) {
+                continue;
+            }
+            if (hasRes.value()) {
+                auto entryRes = archiveRes.value()->readEntry(normalizedKey);
+                if (entryRes.isCancelled()) {
+                    return Core::Result<LoadedAsset>::cancelled(entryRes.message());
+                }
+                if (entryRes.isFailure()) {
+                    return Core::Result<LoadedAsset>::failure(entryRes.error(), entryRes.message());
+                }
+                const auto& rawBytes = entryRes.value();
+                QByteArray byteArray(
+                    reinterpret_cast<const char*>(rawBytes.data()),
+                    static_cast<qsizetype>(rawBytes.size()));
+                return Core::Result<LoadedAsset>::success(
+                    LoadedAsset{Domain::Asset::AssetMatchKind::PackEntry, std::move(byteArray)});
+            }
+        }
+
         // Priority 3: Configured Source 1 search targets (directories + VPKs)
         auto locateRes = Domain::Asset::AssetLocateStrategy::locate(
             relativePath,
@@ -1761,6 +1814,11 @@ private:
                 roots.append(r.toString() + QStringLiteral(" (virtual materials root)"));
             }
         }
+        for (const auto& p : m_options.extraPackArchives) {
+            if (!p.isEmpty()) {
+                roots.append(p.toString() + QStringLiteral(" (pack archive)"));
+            }
+        }
         return roots.join(QStringLiteral("; "));
     }
 
@@ -1881,6 +1939,7 @@ private:
     QStringList m_newlyCreatedFiles;
     QSet<QString> m_compilableFileSet;
     QStringList m_compilableFiles;
+    QSet<QString> m_failedExtraPacks;
 };
 
 } // namespace
@@ -1907,8 +1966,9 @@ Core::Result<MaterialConvertResult> MaterialConvertWorkflow::execute(
             QCoreApplication::translate("MaterialConvertWorkflow", "CS2 base directory is required when compiling resources"));
     }
 
+    const bool runSkyboxes = !options.regularMaterialsOnly || options.allowExplicitSkyboxes;
     const int spriteCount = options.regularMaterialsOnly ? 0 : options.explicitSpriteVmtPaths.size();
-    const int skyboxCount = options.regularMaterialsOnly ? 0 : options.skyboxNames.size();
+    const int skyboxCount = runSkyboxes ? options.skyboxNames.size() : 0;
     const int totalRequested = options.materialRelativePaths.size() + spriteCount + skyboxCount;
     if (totalRequested == 0) {
         return Core::Result<MaterialConvertResult>::failure(
@@ -1992,7 +2052,7 @@ Core::Result<MaterialConvertResult> MaterialConvertWorkflow::execute(
     }
 
     // Track C: Skyboxes -> 4x3 .png + sky.vfx .vmat
-    if (!options.regularMaterialsOnly) {
+    if (runSkyboxes) {
         for (const QString& skyboxName : options.skyboxNames) {
             if (context.isCancelled()) {
                 rollbackIfEnabled();

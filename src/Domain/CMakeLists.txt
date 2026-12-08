@@ -28,6 +28,8 @@ qt_add_library(cs2importer_domain STATIC
     Bsp/Internal/VmfWriter.cpp
     Bsp/Internal/BspDecompilerModules.h
     Bsp/Internal/BspDecompilerModules.cpp
+    Map/MapAssetScanner.h
+    Map/MapAssetScanner.cpp
     Game/GameType.h
     Game/GameErrors.h
     Game/GameDefinition.h

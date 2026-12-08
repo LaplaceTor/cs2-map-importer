@@ -9,11 +9,14 @@ GroupBox {
     property var files: []
     property var allowedExtensions: []
     property bool allowFolders: false
+    property bool allowMapImport: false
+    property string mapButtonToolTip: qsTr("Import referenced assets from VMF or BSP map files")
     property QtObject pathExpander: null
     property bool enabledState: true
 
     signal addRequested()
     signal addFolderRequested()
+    signal addFromMapRequested()
     signal clearRequested()
     signal fileRemoved(int index)
     signal emptySelectionEncountered()
@@ -83,7 +86,7 @@ GroupBox {
         anchors.fill: parent
         spacing: 4
 
-        // Top toolbar: Add, optional Folder, & Clear buttons
+        // Top toolbar: Add, optional Folder, optional Map, & Clear buttons
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
@@ -93,6 +96,8 @@ GroupBox {
                 text: qsTr("Add")
                 Layout.fillWidth: true
                 Layout.preferredHeight: 24
+                leftPadding: 4
+                rightPadding: 4
                 enabled: root.enabledState
 
                 contentItem: Text {
@@ -112,6 +117,8 @@ GroupBox {
                 text: qsTr("Folder")
                 Layout.fillWidth: true
                 Layout.preferredHeight: 24
+                leftPadding: 4
+                rightPadding: 4
                 enabled: root.enabledState
 
                 contentItem: Text {
@@ -126,10 +133,36 @@ GroupBox {
             }
 
             Button {
+                id: addMapBtn
+                objectName: "addFromMapBtn"
+                visible: root.allowMapImport
+                text: qsTr("Map")
+                Layout.fillWidth: true
+                Layout.preferredHeight: 24
+                leftPadding: 4
+                rightPadding: 4
+                enabled: root.enabledState
+                ToolTip.text: root.mapButtonToolTip
+                ToolTip.visible: hovered && root.mapButtonToolTip.length > 0
+
+                contentItem: Text {
+                    text: addMapBtn.text
+                    font.pixelSize: 11
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: addMapBtn.palette.buttonText
+                }
+
+                onClicked: root.addFromMapRequested()
+            }
+
+            Button {
                 id: clearBtn
                 text: qsTr("Clear")
-                Layout.preferredWidth: 46
+                Layout.preferredWidth: 42
                 Layout.preferredHeight: 24
+                leftPadding: 4
+                rightPadding: 4
                 enabled: root.enabledState && root.files.length > 0
 
                 contentItem: Text {
@@ -216,9 +249,15 @@ GroupBox {
             Label {
                 anchors.centerIn: parent
                 visible: root.files.length === 0
-                text: root.allowFolders
-                    ? qsTr("Drop files or folders here\nor click Add / Folder")
-                    : qsTr("Drop files here\nor click Add")
+                text: {
+                    if (root.allowFolders && root.allowMapImport) {
+                        return qsTr("Drop files or folders here\nor click Add / Folder / Map")
+                    }
+                    if (root.allowFolders) {
+                        return qsTr("Drop files or folders here\nor click Add / Folder")
+                    }
+                    return qsTr("Drop files here\nor click Add")
+                }
                 font.pixelSize: 11
                 color: root.palette.placeholderText
                 horizontalAlignment: Text.AlignHCenter
@@ -264,6 +303,12 @@ GroupBox {
                                 Layout.fillWidth: true
                                 text: {
                                     let s = modelData
+                                    if (s.indexOf("[Skybox] ") === 0) {
+                                        return s
+                                    }
+                                    if (s.toLowerCase().indexOf("materials/") === 0) {
+                                        return s.substring(10)
+                                    }
                                     let idx = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'))
                                     return idx >= 0 ? s.substring(idx + 1) : s
                                 }

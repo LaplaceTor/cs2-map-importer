@@ -45,6 +45,9 @@ void MainController::cancelAllOperations() {
     if (m_materialConvertService && m_materialConvertService->isConverting()) {
         m_materialConvertService->cancelCurrentConversion();
     }
+    if (m_materialConvertService && m_materialConvertService->isScanningMap()) {
+        m_materialConvertService->cancelCurrentMapScan();
+    }
 }
 
 QStringList MainController::expandSourcePaths(
@@ -118,7 +121,7 @@ QStringList MainController::expandSourcePaths(
 }
 
 void MainController::setActiveTab(int tab) {
-    if (m_isProcessing) {
+    if (m_isProcessing || m_isScanningMap) {
         emit alertRequested(
             QCoreApplication::translate("MainController", "Task in Progress"),
             QCoreApplication::translate("MainController", "An operation is currently executing. You cannot change tabs until the current operation completes.")
@@ -260,6 +263,74 @@ void MainController::startParticleImport(
     );
 }
 
+void MainController::scanMapMaterials(
+    const QStringList& mapPaths,
+    const QString& source1GameDir,
+    const QString& s1GameInfoDir
+) {
+    if (m_isProcessing || m_isScanningMap || mapPaths.isEmpty()) {
+        return;
+    }
+
+    if (!m_materialConvertService) {
+        emit alertRequested(
+            QCoreApplication::translate("MainController", "Map Scan Failed"),
+            QCoreApplication::translate("MainController", "Material conversion service is not available."));
+        return;
+    }
+
+    Application::Material::MapMaterialScanRequest request;
+    request.mapPaths = mapPaths;
+    request.source1GameDir = source1GameDir;
+    request.s1GameInfoDir = s1GameInfoDir;
+
+    m_isScanningMap = true;
+    emit isScanningMapChanged();
+
+    QPointer<MainController> self(this);
+    (void)m_materialConvertService->scanMapMaterialsAsync(
+        request,
+        [self](const Core::Result<Application::Material::MapMaterialScanResultDTO>& result) {
+            if (!self) {
+                return;
+            }
+            self->m_isScanningMap = false;
+            emit self->isScanningMapChanged();
+
+            if (result.isCancelled()) {
+                return;
+            }
+            if (result.isFailure()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "Map Scan Failed"),
+                    result.message().isEmpty()
+                        ? QCoreApplication::translate("MainController", "Failed to scan materials from the selected map file(s).")
+                        : result.message());
+                return;
+            }
+
+            const auto& data = result.value();
+            QStringList entries;
+            entries.reserve(data.skyboxNames.size() + data.materialRelativePaths.size());
+            for (const QString& sky : data.skyboxNames) {
+                entries.append(QStringLiteral("[Skybox] %1").arg(sky));
+            }
+            for (const QString& mat : data.materialRelativePaths) {
+                entries.append(mat);
+            }
+
+            if (entries.isEmpty()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "No Materials Found"),
+                    QCoreApplication::translate("MainController", "No importable materials or skyboxes were found in the selected map file(s)."));
+                return;
+            }
+
+            emit self->mapMaterialsScanned(entries, data.extraPackArchives, data.warnings);
+        }
+    );
+}
+
 void MainController::startMaterialConversion(
     const QString& source1GameDir,
     const QString& cs2BaseDir,
@@ -267,9 +338,10 @@ void MainController::startMaterialConversion(
     const QStringList& sourceVmtPaths,
     bool overwriteNativeAssets,
     const QString& s1GameType,
-    const QString& s1GameInfoDir
+    const QString& s1GameInfoDir,
+    const QStringList& extraPackArchives
 ) {
-    if (m_isProcessing) {
+    if (m_isProcessing || m_isScanningMap) {
         return;
     }
 
@@ -283,11 +355,36 @@ void MainController::startMaterialConversion(
     request.cs2BaseDir = cs2BaseDir;
     request.addonName = addonName;
     request.gameId = s1GameType;
-    request.sourceVmtPaths = sourceVmtPaths;
+    request.extraPackArchives = extraPackArchives;
     request.preserveDetailViaComplex = true;
     request.overwriteNativeAssets = overwriteNativeAssets;
     request.compileResources = true;
     request.regularMaterialsOnly = true;
+
+    const QString skyboxPrefix = QStringLiteral("[Skybox] ");
+    for (const QString& rawItem : sourceVmtPaths) {
+        const QString item = rawItem.trimmed();
+        if (item.isEmpty()) {
+            continue;
+        }
+        if (item.startsWith(skyboxPrefix, Qt::CaseInsensitive)) {
+            const QString skyName = item.mid(skyboxPrefix.size()).trimmed();
+            if (!skyName.isEmpty()) {
+                request.skyboxNames.append(skyName);
+            }
+            continue;
+        }
+        QString slashNorm = item;
+        slashNorm.replace(u'\\', u'/');
+        if (!QDir::isAbsolutePath(item)
+            && !item.contains(u':')
+            && slashNorm.startsWith(QStringLiteral("materials/"), Qt::CaseInsensitive)) {
+            request.materialRelativePaths.append(slashNorm.toLower());
+        } else {
+            request.sourceVmtPaths.append(item);
+        }
+    }
+    request.allowExplicitSkyboxes = !request.skyboxNames.isEmpty();
 
     if (!m_materialConvertService) {
         const QString warningMsg = QCoreApplication::translate(
@@ -303,10 +400,11 @@ void MainController::startMaterialConversion(
     m_isProcessing = true;
     emit isProcessingChanged();
 
+    const bool hadSkyboxes = !request.skyboxNames.isEmpty();
     QPointer<MainController> self(this);
     (void)m_materialConvertService->convertMaterialsAsync(
         request,
-        [self](const Core::Result<Application::Material::MaterialConvertResultDTO>& result) {
+        [self, hadSkyboxes](const Core::Result<Application::Material::MaterialConvertResultDTO>& result) {
             if (!self) {
                 return;
             }
@@ -319,14 +417,24 @@ void MainController::startMaterialConversion(
                 const QString title = hasIssues
                     ? QCoreApplication::translate("MainController", "Material Conversion Completed with Warnings")
                     : QCoreApplication::translate("MainController", "Material Conversion Complete");
-                const QString summary = QCoreApplication::translate(
-                    "MainController",
-                    "Converted: %1\nCompiled: %2\nSkipped (native CS2): %3\nSkipped (unsupported): %4\nFailed: %5")
-                    .arg(data.convertedMaterials)
-                    .arg(data.compiledCount)
-                    .arg(data.skippedNative)
-                    .arg(data.skippedUnsupported)
-                    .arg(data.failedCount);
+                const QString summary = (hadSkyboxes || data.convertedSkyboxes > 0)
+                    ? QCoreApplication::translate(
+                        "MainController",
+                        "Converted materials: %1\nConverted skyboxes: %2\nCompiled: %3\nSkipped (native CS2): %4\nSkipped (unsupported): %5\nFailed: %6")
+                        .arg(data.convertedMaterials)
+                        .arg(data.convertedSkyboxes)
+                        .arg(data.compiledCount)
+                        .arg(data.skippedNative)
+                        .arg(data.skippedUnsupported)
+                        .arg(data.failedCount)
+                    : QCoreApplication::translate(
+                        "MainController",
+                        "Converted: %1\nCompiled: %2\nSkipped (native CS2): %3\nSkipped (unsupported): %4\nFailed: %5")
+                        .arg(data.convertedMaterials)
+                        .arg(data.compiledCount)
+                        .arg(data.skippedNative)
+                        .arg(data.skippedUnsupported)
+                        .arg(data.failedCount);
                 emit self->alertRequested(title, summary);
             } else if (result.isCancelled()) {
                 emit self->alertRequested(
@@ -351,6 +459,9 @@ void MainController::stopImport() {
     }
     if (m_materialConvertService && m_materialConvertService->isConverting()) {
         m_materialConvertService->cancelCurrentConversion();
+    }
+    if (m_materialConvertService && m_materialConvertService->isScanningMap()) {
+        m_materialConvertService->cancelCurrentMapScan();
     }
 }
 

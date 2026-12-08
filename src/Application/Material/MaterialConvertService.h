@@ -39,6 +39,7 @@ class MaterialConvertService
 
 public:
     using ConvertCallback = std::function<void(const Core::Result<MaterialConvertResultDTO>&)>;
+    using MapScanCallback = std::function<void(const Core::Result<MapMaterialScanResultDTO>&)>;
 
     /**
      * @brief Factory method: creates a new MaterialConvertService managed by std::shared_ptr.
@@ -66,14 +67,32 @@ public:
         ConvertCallback callback);
 
     /**
+     * @brief Asynchronously scans referenced materials and skyboxes from .vmf/.bsp map files.
+     * Runs as a system background task (invisible to workflow task tree).
+     */
+    [[nodiscard]] Async::TaskHandle scanMapMaterialsAsync(
+        const MapMaterialScanRequest& request,
+        MapScanCallback callback);
+
+    /**
      * @brief Requests cancellation of the currently active conversion operation.
      */
     void cancelCurrentConversion();
 
     /**
+     * @brief Requests cancellation of the currently active map material scan operation.
+     */
+    void cancelCurrentMapScan();
+
+    /**
      * @brief Returns true if a material conversion operation is currently in progress.
      */
     bool isConverting() const noexcept;
+
+    /**
+     * @brief Returns true if a map material scan operation is currently in progress.
+     */
+    bool isScanningMap() const noexcept;
 
     /**
      * @brief Access or replace the common prerequisite service.
@@ -83,12 +102,15 @@ public:
 
 signals:
     void isConvertingChanged(bool converting);
+    void isScanningMapChanged(bool scanning);
 
 private:
     std::shared_ptr<Common::ImportPrerequisiteService> m_prerequisiteService;
     mutable std::mutex m_mutex;
     Async::TaskHandle m_activeTaskHandle;
+    Async::TaskHandle m_activeScanHandle;
     std::atomic<bool> m_isConverting{false};
+    std::atomic<bool> m_isScanningMap{false};
 };
 
 } // namespace Application::Material
