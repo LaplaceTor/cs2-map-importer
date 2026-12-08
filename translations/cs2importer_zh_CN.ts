@@ -2795,16 +2795,16 @@ Failed: %5</source>
         <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="764"/>
         <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="984"/>
         <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1120"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1340"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1436"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1499"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1536"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1744"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1858"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1926"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1945"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1965"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1982"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1351"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1453"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1519"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1559"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1779"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1893"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1961"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1980"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2000"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2017"/>
         <source>Material conversion was cancelled</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2854,159 +2854,184 @@ Failed: %5</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1152"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1148"/>
+        <source>Skipping &apos;%1&apos;: already shipped natively in CS2</source>
+        <translation>已跳过“%1”：CS2 原生已内置该材质</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1155"/>
         <source>Material VMT not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1166"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1169"/>
         <source>Failed to parse VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1204"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1207"/>
         <source>Subrect &apos;%1&apos; has invalid or cyclic $material reference: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1220"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1224"/>
         <source>Subrect &apos;%1&apos; parent material not found: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1235"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1239"/>
         <source>Failed to parse parent VMT &apos;%1&apos; for subrect &apos;%2&apos;: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1258"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1309"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1262"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1320"/>
         <source>Skipping &apos;%1&apos;: Skybox, Sprite, and SpriteCard materials are not supported in regular material conversion</source>
         <translation>已跳过“%1”：常规材质转换不支持 Skybox、Sprite 与 SpriteCard 材质</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1359"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1308"/>
+        <source>Skipping &apos;%1&apos;: material cannot be translated to a CS2 shader</source>
+        <translation>已跳过“%1”：该材质无法转换为 CS2 着色器</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1370"/>
         <source>Failed to export animated atlas &apos;%1&apos; (role &apos;%2&apos;) for &apos;%3&apos;: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1387"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1398"/>
         <source>Failed to export texture &apos;%1&apos; (role &apos;%2&apos;) for &apos;%3&apos;: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1406"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1413"/>
+        <source>Skipping &apos;%1&apos;: %2</source>
+        <translation>已跳过“%1”：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1422"/>
         <source>Failed to build .vmat for &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1418"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1435"/>
         <source>Failed to write .vmat &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1441"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1458"/>
         <source>Empty explicit sprite VMT path specified</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1454"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1471"/>
         <source>Failed to read sprite VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1468"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1481"/>
+        <source>Skipping sprite &apos;%1&apos;: already shipped natively in CS2</source>
+        <translation>已跳过精灵材质“%1”：CS2 原生已内置该资源</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1488"/>
         <source>Explicit sprite VMT not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1482"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1502"/>
         <source>Failed to parse sprite VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1504"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1524"/>
         <source>Empty skybox name specified</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1547"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1537"/>
+        <source>Skipping skybox &apos;%1&apos;: already shipped natively in CS2</source>
+        <translation>已跳过天空盒“%1”：CS2 原生已内置该资源</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1570"/>
         <source>Skybox &apos;%1&apos; is missing face VMT: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1560"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1583"/>
         <source>Failed to parse skybox face VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1647"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1670"/>
         <source>Failed to decode any texture for skybox face &apos;%1&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1659"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1682"/>
         <source>No valid skybox faces were found for skybox &apos;%1&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1676"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1699"/>
         <source>Failed to build skybox cubemap &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1687"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1710"/>
         <source>Failed to write skybox texture &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1698"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1721"/>
         <source>Failed to write skybox .vmat &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1759"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1790"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1794"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1825"/>
         <source>Included parent VMT not found: %1</source>
         <translation>未找到引用的父级 VMT：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1866"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1901"/>
         <source>Destination content directory is empty</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1872"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1907"/>
         <source>CS2 base directory is required when compiling resources</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1881"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1916"/>
         <source>No materials, sprites, or skyboxes were specified for conversion</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1914"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1949"/>
         <source>Starting material conversion (%1 material(s), %2 sprite(s), %3 skybox(es))</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1992"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2027"/>
         <source>Compiling %1 generated material/texture resource(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2029"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2064"/>
         <source>Resource compilation failed: %1</source>
         <translation type="unfinished">资源编译失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2045"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2080"/>
         <source>Material conversion completed: %1 material(s), %2 sprite(s), %3 skybox(es), %4 skipped native, %5 skipped unsupported, %6 failed, %7 compiled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2058"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2093"/>
         <source>Material conversion completed</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3242,42 +3267,42 @@ Failed: %5</source>
 <context>
     <name>MaterialTranslator</name>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="715"/>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="668"/>
         <source>Material has an empty shader name; skipping.</source>
-        <translation type="unfinished"></translation>
+        <translation>材质着色器名称为空；已跳过。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="722"/>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="675"/>
         <source>Unresolved Patch VMT requires include flattening before translation; skipping raw patch.</source>
         <translation>未展平的 Patch VMT 需先解析 include 继承链才能转换；已跳过原始 Patch。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="729"/>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="682"/>
         <source>Subrect VMT requires expanding $material before translation; skipping raw subrect.</source>
-        <translation type="unfinished"></translation>
+        <translation>Subrect VMT 需先展开 $material 才能转换；已跳过原始 Subrect。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="865"/>
-        <source>Unrecognized Source 1 shader &apos;%1&apos;; falling back to csgo_complex.vfx.</source>
-        <translation type="unfinished"></translation>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="814"/>
+        <source>Source 1 shader &apos;%1&apos; has no dedicated CS2 mapping; falling back to csgo_complex.vfx.</source>
+        <translation>Source 1 着色器“%1”无专用 CS2 映射；自动回退至 csgo_complex.vfx。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="958"/>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="907"/>
         <source>$bumptransform scale differs from $basetexturetransform and is not independently supported by csgo_environment.vfx.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="1313"/>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="1262"/>
         <source>Material is marked as Skip; no .vmat generated.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="1319"/>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="1268"/>
         <source>Material targets an explicit .vtex asset; no .vmat generated.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="1329"/>
+        <location filename="../src/Domain/Material/MaterialTranslator.cpp" line="1278"/>
         <source>Target shader filename is empty.</source>
         <translation type="unfinished"></translation>
     </message>

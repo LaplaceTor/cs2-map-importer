@@ -198,44 +198,6 @@ QString resolveExportedPath(
     return fallback;
 }
 
-bool isToolsMaterialPath(const QString& relativePath)
-{
-    QString norm = relativePath.trimmed().toLower();
-    norm.replace(u'\\', u'/');
-    while (norm.startsWith(u'/')) {
-        norm.remove(0, 1);
-    }
-    return norm.startsWith(QStringLiteral("materials/tools/"))
-        || norm.startsWith(QStringLiteral("tools/"));
-}
-
-bool isSkipShaderName(const QString& shader)
-{
-    if (shader.startsWith(QStringLiteral("blurfilter"))
-        || shader.startsWith(QStringLiteral("sample4x4"))
-        || shader.startsWith(QStringLiteral("debug"))) {
-        return true;
-    }
-
-    return shader == QStringLiteral("weapondecal")
-        || shader == QStringLiteral("customweapon")
-        || shader == QStringLiteral("customcharacter")
-        || shader == QStringLiteral("screenspace_general")
-        || shader == QStringLiteral("bloom")
-        || shader == QStringLiteral("depthoffield")
-        || shader == QStringLiteral("colorcorrection")
-        || shader == QStringLiteral("wireframe")
-        || shader == QStringLiteral("depthwrite")
-        || shader == QStringLiteral("writez")
-        || shader == QStringLiteral("writestencil")
-        || shader == QStringLiteral("shadow")
-        || shader == QStringLiteral("flashlight_shadow_decal")
-        || shader == QStringLiteral("occlusion")
-        || shader == QStringLiteral("nodraw")
-        || shader == QStringLiteral("empty")
-        || shader == QStringLiteral("null");
-}
-
 bool isUnlitComplexSourceShader(const QString& shader)
 {
     return shader == QStringLiteral("unlitgeneric")
@@ -697,15 +659,6 @@ TargetShader routeTargetShader(
     MaterialUsage usage,
     QStringList& warnings)
 {
-    if (isToolsMaterialPath(vmt.relativePath)) {
-        return TargetShader::Skip;
-    }
-    if (vmt.boolParam(QStringLiteral("$nodraw"))
-        || vmt.boolParam(QStringLiteral("%compilenodraw"))
-        || vmt.boolParam(QStringLiteral("$compilenodraw"))) {
-        return TargetShader::Skip;
-    }
-
     if (usage == MaterialUsage::SkyboxFace) {
         return TargetShader::Sky;
     }
@@ -729,10 +682,6 @@ TargetShader routeTargetShader(
         warnings.append(QCoreApplication::translate(
             "MaterialTranslator",
             "Subrect VMT requires expanding $material before translation; skipping raw subrect."));
-        return TargetShader::Skip;
-    }
-
-    if (isSkipShaderName(shader)) {
         return TargetShader::Skip;
     }
 
@@ -864,7 +813,7 @@ TargetShader routeTargetShader(
 
     warnings.append(QCoreApplication::translate(
         "MaterialTranslator",
-        "Unrecognized Source 1 shader '%1'; falling back to csgo_complex.vfx.")
+        "Source 1 shader '%1' has no dedicated CS2 mapping; falling back to csgo_complex.vfx.")
                         .arg(vmt.rawShaderName.isEmpty() ? shader : vmt.rawShaderName));
     return TargetShader::CsgoComplex;
 }

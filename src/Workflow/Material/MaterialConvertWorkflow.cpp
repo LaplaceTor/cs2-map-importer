@@ -1145,6 +1145,9 @@ public:
         }
 
         if (loadedRes.value().kind == Domain::Asset::AssetMatchKind::NativeCs2) {
+            m_context.info(QCoreApplication::translate(
+                "MaterialConvertWorkflow",
+                "Skipping '%1': already shipped natively in CS2").arg(vmtRelPath));
             m_result.skippedNative += 1;
             return Core::Result<void>::success();
         }
@@ -1173,7 +1176,7 @@ public:
         }
 
         Domain::Material::VmtMaterial effectiveVmt = std::move(parseRes.value());
-        m_result.warnings.append(effectiveVmt.warnings);
+        emitMaterialWarnings(vmtRelPath, effectiveVmt.warnings);
 
         // Expand Subrect ($material + $pos/$size crop)
         std::optional<SubrectCrop> subrectCrop;
@@ -1206,6 +1209,7 @@ public:
                         "Subrect '%1' has invalid or cyclic $material reference: %2")
                         .arg(vmtRelPath, parentRaw);
                     m_result.warnings.append(warn);
+                    m_context.warning(warn);
                     m_result.skippedUnsupported += 1;
                     return Core::Result<void>::success();
                 }
@@ -1244,7 +1248,7 @@ public:
 
                 effectiveVmt = std::move(parentParseRes.value());
                 effectiveVmt.relativePath = vmtRelPath;
-                m_result.warnings.append(effectiveVmt.warnings);
+                emitMaterialWarnings(vmtRelPath, effectiveVmt.warnings);
             }
         }
 
@@ -1297,9 +1301,16 @@ public:
             m_options.translatePolicy,
             Domain::Material::MaterialUsage::WorldSurface);
 
-        m_result.warnings.append(plan.warnings);
+        emitMaterialWarnings(vmtRelPath, plan.warnings);
 
         if (plan.targetShader == Domain::Material::TargetShader::Skip) {
+            if (plan.warnings.isEmpty()) {
+                const QString warn = QCoreApplication::translate(
+                    "MaterialConvertWorkflow",
+                    "Skipping '%1': material cannot be translated to a CS2 shader").arg(vmtRelPath);
+                m_result.warnings.append(warn);
+                m_context.warning(warn);
+            }
             m_result.skippedUnsupported += 1;
             return Core::Result<void>::success();
         }
@@ -1399,6 +1410,11 @@ public:
         auto vmatRes = Domain::Material::MaterialTranslator::buildVmat(
             effectiveVmt, plan, exportedPaths, m_options.translatePolicy, atlasInfo);
         if (vmatRes.isSkipped()) {
+            const QString warn = QCoreApplication::translate(
+                "MaterialConvertWorkflow",
+                "Skipping '%1': %2").arg(vmtRelPath, vmatRes.message());
+            m_result.warnings.append(warn);
+            m_context.warning(warn);
             m_result.skippedUnsupported += 1;
             return Core::Result<void>::success();
         }
@@ -1411,6 +1427,7 @@ public:
             m_context.warning(err);
             return Core::Result<void>::success();
         }
+        emitMaterialWarnings(vmtRelPath, vmatRes.value().warnings, plan.warnings.size());
 
         const QString vmatRelPath = vmtToVmatRelativePath(vmtRelPath);
         auto writeRes = writeTextFile(vmatRelPath, vmatRes.value().vmatContent);
@@ -1461,6 +1478,9 @@ public:
         }
 
         if (loadedRes.value().kind == Domain::Asset::AssetMatchKind::NativeCs2) {
+            m_context.info(QCoreApplication::translate(
+                "MaterialConvertWorkflow",
+                "Skipping sprite '%1': already shipped natively in CS2").arg(vmtRelPath));
             m_result.skippedNative += 1;
             return Core::Result<void>::success();
         }
@@ -1488,7 +1508,7 @@ public:
             return Core::Result<void>::success();
         }
 
-        m_result.warnings.append(parseRes.value().warnings);
+        emitMaterialWarnings(vmtRelPath, parseRes.value().warnings);
         return convertExplicitSpriteParsed(vmtRelPath, parseRes.value());
     }
 
@@ -1514,6 +1534,9 @@ public:
             const QString skyVmtProbe = QStringLiteral("materials/skybox/%1.vmt").arg(skyName);
             if (m_options.cs2Index->hasCs2NativeAsset(skyVmtProbe)
                 || m_options.cs2Index->hasCs2NativeAsset(skyVmatRel)) {
+                m_context.info(QCoreApplication::translate(
+                    "MaterialConvertWorkflow",
+                    "Skipping skybox '%1': already shipped natively in CS2").arg(skyName));
                 m_result.skippedNative += 1;
                 return Core::Result<void>::success();
             }
@@ -1713,6 +1736,18 @@ public:
     const QStringList& compilableFiles() const noexcept { return m_compilableFiles; }
 
 private:
+    void emitMaterialWarnings(
+        const QString& assetLabel,
+        const QStringList& warnings,
+        qsizetype startIndex = 0)
+    {
+        for (qsizetype i = startIndex; i < warnings.size(); ++i) {
+            const QString formatted = QStringLiteral("[%1] %2").arg(assetLabel, warnings.at(i));
+            m_result.warnings.append(formatted);
+            m_context.warning(formatted);
+        }
+    }
+
     QString formatSearchedLocalRoots() const
     {
         QStringList roots;
