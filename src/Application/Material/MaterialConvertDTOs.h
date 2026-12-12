@@ -11,7 +11,7 @@ namespace Application::Material {
  * @brief User-level request DTO for Source 1 material, sprite, and skybox conversion.
  */
 struct MaterialConvertRequest : public Common::BaseImportRequest {
-    QStringList sourceVmtPaths;
+    QStringList sourceMaterialPaths;
     QStringList materialRelativePaths;
     QStringList explicitSpriteVmtPaths;
     QStringList skyboxNames;
@@ -23,6 +23,25 @@ struct MaterialConvertRequest : public Common::BaseImportRequest {
     bool allowExplicitSkyboxes = false;
 
     bool operator==(const MaterialConvertRequest& other) const = default;
+};
+
+/**
+ * @brief User-level request DTO for scanning and pre-filtering local .vmt / legacy_import .vmat sources.
+ */
+struct MaterialSourceScanRequest {
+    QStringList rawPaths;
+
+    bool operator==(const MaterialSourceScanRequest& other) const = default;
+};
+
+/**
+ * @brief User-level outcome DTO of a local material source scan operation.
+ */
+struct MaterialSourceScanResultDTO {
+    QStringList acceptedPaths;
+    int filteredVmatCount = 0;
+
+    bool operator==(const MaterialSourceScanResultDTO& other) const = default;
 };
 
 /**

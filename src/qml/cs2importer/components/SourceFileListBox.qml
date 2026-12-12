@@ -12,6 +12,7 @@ GroupBox {
     property bool allowMapImport: false
     property string mapButtonToolTip: qsTr("Import referenced assets from VMF or BSP map files")
     property QtObject pathExpander: null
+    property bool useAsyncPathScan: false
     property bool enabledState: true
 
     signal addRequested()
@@ -20,6 +21,7 @@ GroupBox {
     signal clearRequested()
     signal fileRemoved(int index)
     signal emptySelectionEncountered()
+    signal rawPathsDropped(var rawPaths)
 
     function addFiles(newFileList) {
         let current = root.files.slice()
@@ -210,6 +212,14 @@ GroupBox {
                         if (p) {
                             rawPaths.push(p)
                         }
+                    }
+
+                    if (root.useAsyncPathScan) {
+                        if (rawPaths.length > 0) {
+                            root.rawPathsDropped(rawPaths)
+                        }
+                        drop.acceptProposedAction()
+                        return
                     }
 
                     if (root.allowFolders && root.pathExpander) {

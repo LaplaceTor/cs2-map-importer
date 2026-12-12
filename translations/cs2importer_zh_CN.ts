@@ -28,120 +28,166 @@
 <context>
     <name>Application::Material::MaterialConvertService</name>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="113"/>
         <source>Source VMT path does not exist: %1</source>
-        <translation>源 VMT 路径不存在：%1</translation>
+        <translation type="vanished">源 VMT 路径不存在：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="131"/>
         <source>Ignoring non-VMT source file: %1</source>
-        <translation>已忽略非 VMT 源文件：%1</translation>
+        <translation type="vanished">已忽略非 VMT 源文件：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="171"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="288"/>
         <source>Using local virtual Source 1 root: %1</source>
         <translation>使用本地虚拟 Source 1 根目录：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="245"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="365"/>
         <source>VMT &apos;%1&apos; is outside a &apos;materials/&apos; folder; mapping as &apos;%2&apos; and treating its directory as a virtual materials root</source>
         <translation>VMT“%1”位于 materials/ 目录结构之外，已映射为“%2”并将其所在目录视作虚拟 materials 根目录</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="297"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="512"/>
         <source>Prerequisite service is unavailable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="318"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="534"/>
         <source>Invalid target addon name: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="357"/>
         <source>No valid source VMT files specified</source>
-        <translation>未指定有效的源 VMT 文件</translation>
+        <translation type="vanished">未指定有效的源 VMT 文件</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="360"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="222"/>
+        <source>Source material path does not exist: %1</source>
+        <translation>源材质路径不存在：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="242"/>
+        <source>Ignoring unsupported source file: %1</source>
+        <translation>已忽略不支持的源文件：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="445"/>
+        <source>VMAT &apos;%1&apos; is outside a &apos;materials/&apos; folder; mapping as &apos;%2&apos; and treating its directory as a virtual materials root</source>
+        <translation>VMAT“%1”位于 materials/ 目录结构之外，已映射为“%2”并将其所在目录视作虚拟 materials 根目录</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="453"/>
+        <source>Skipping VMAT &apos;%1&apos;: superseded by source VMT at &apos;%2&apos;</source>
+        <translation>跳过 VMAT“%1”：同相对路径“%2”存在原始 VMT，已优先使用 VMT</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="576"/>
+        <source>No valid source VMT or legacy VMAT files specified</source>
+        <translation>未指定有效的源 VMT 或含 legacy_import 的 VMAT 文件</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="579"/>
         <source>Starting material conversion for addon &apos;%1&apos; (%2 item(s))</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="368"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="587"/>
         <source>Material conversion workflow was cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="373"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="592"/>
         <source>Material conversion workflow was skipped: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="428"/>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="594"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="648"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="827"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1027"/>
         <source>MaterialConvertService instance must be managed by std::shared_ptr to start async operations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="439"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="659"/>
         <source>Another material conversion operation is already in progress</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="489"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="709"/>
         <source>Convert Material: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="491"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="711"/>
         <source>Convert Materials (%1 items)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="546"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="766"/>
         <source>Failed to start async material conversion task: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="553"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="773"/>
         <source>Failed to start async material conversion task due to an unknown exception</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="604"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="837"/>
         <source>Another map material scan is already in progress</source>
         <translation>已有地图材质扫描任务正在进行中</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="639"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="872"/>
         <source>No map files were specified</source>
         <translation>未指定地图文件</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="673"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="906"/>
         <source>Map material scan was cancelled</source>
         <translation>地图材质扫描已取消</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="683"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="916"/>
         <source>Failed to scan map &apos;%1&apos;: %2</source>
         <translation>扫描地图“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="723"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="956"/>
         <source>Failed to scan selected map files</source>
         <translation>扫描所选地图文件失败</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="772"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1005"/>
         <source>Failed to start map material scan: %1</source>
         <translation>启动地图材质扫描失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="779"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1012"/>
         <source>Failed to start map material scan due to an unknown exception</source>
         <translation>启动地图材质扫描时发生未知异常</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1037"/>
+        <source>Another material source scan is already in progress</source>
+        <translation>已有材质文件扫描任务正在进行中</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1096"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1107"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1115"/>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1127"/>
+        <source>Material source scan was cancelled</source>
+        <translation>材质文件扫描已取消</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1177"/>
+        <source>Failed to start material source scan: %1</source>
+        <translation>启动材质文件扫描失败：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Application/Material/MaterialConvertService.cpp" line="1184"/>
+        <source>Failed to start material source scan due to an unknown exception</source>
+        <translation>因未知异常，启动材质文件扫描失败</translation>
     </message>
 </context>
 <context>
@@ -1951,67 +1997,67 @@ Please ensure it contains game/csgo/gameinfo.gi or a valid Source 2 game layout.
 <context>
     <name>ImportPrerequisiteService</name>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="62"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="70"/>
         <source>Import cancelled before start</source>
         <translation>导入在开始前已取消</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="70"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="82"/>
         <source>Source 1 game directory cannot be empty</source>
         <translation>Source 1 游戏目录不能为空</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="75"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="87"/>
         <source>Source 1 game directory does not exist</source>
         <translation>Source 1 游戏目录不存在</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="99"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="117"/>
         <source>CS2 base directory cannot be empty</source>
         <translation>CS2 根目录不能为空</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="104"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="122"/>
         <source>CS2 base directory does not exist</source>
         <translation>CS2 根目录不存在</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="113"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="131"/>
         <source>Target addon name cannot be empty</source>
         <translation>目标附加内容（Addon）名称不能为空</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="125"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="143"/>
         <source>Could not acquire vpk.signatures lease at &apos;%1&apos;: %2</source>
         <translation>无法获取 &apos;%1&apos; 的 vpk.signatures 租约：%2</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="128"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="146"/>
         <source>Acquired vpk.signatures exclusive lease</source>
         <translation>已获取 vpk.signatures 独占租约</translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="145"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="163"/>
         <source>Ensuring VPK asset indices...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="153"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="171"/>
         <source>CS2 VPK index built in memory, but disk persistence failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="157"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="175"/>
         <source>Could not load CS2 VPK index: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="176"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="195"/>
         <source>Source 1 VPK index built in memory, but disk persistence failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="180"/>
+        <location filename="../src/Application/Common/ImportPrerequisiteService.cpp" line="199"/>
         <source>Could not load Source 1 VPK index: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2392,17 +2438,17 @@ Please ensure it contains game/csgo/gameinfo.gi or a valid Source 2 game layout.
         <translation>CS2 IMPORTER</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="85"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="88"/>
         <source>Alert</source>
         <translation>提示</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="91"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="94"/>
         <source>Counter-Strike 2 is Running</source>
         <translation>Counter-Strike 2 正在运行</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="92"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="95"/>
         <source>vpk.signatures is currently in use by Counter-Strike 2 or another application.
 
 Please close Counter-Strike 2 before using CS2 Importer.</source>
@@ -2411,12 +2457,12 @@ Please close Counter-Strike 2 before using CS2 Importer.</source>
 请在使用 CS2 Importer 前关闭 Counter-Strike 2。</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="111"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="114"/>
         <source>Confirm Game Validation</source>
         <translation>确认游戏校验</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="112"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="115"/>
         <source>Validating game files through Steam is only needed if you are certain there are corrupted or missing game files.
 
 Do you want to proceed?</source>
@@ -2425,63 +2471,62 @@ Do you want to proceed?</source>
 是否继续？</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="145"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="148"/>
         <source>Select Source 1 Game Folder</source>
         <translation>选择 Source 1 游戏目录</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="155"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="158"/>
         <source>Select gameinfo.txt</source>
         <translation>选择 gameinfo.txt</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="166"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="169"/>
         <source>Select Source 2 Game Folder</source>
         <translation>选择 Source 2 游戏目录</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="186"/>
-        <location filename="../src/qml/cs2importer/Main.qml" line="266"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="189"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="274"/>
         <source>Select VMF or BSP Map Files</source>
         <translation>选择 VMF 或 BSP 地图文件</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="200"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="203"/>
         <source>Select Source 1 MDL Model Files</source>
         <translation>选择 Source 1 MDL 模型文件</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="214"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="217"/>
         <source>Select Model Folder</source>
         <translation>选择模型文件夹</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="222"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="225"/>
         <source>Select Source 1 PCF Particle Files</source>
         <translation>选择 Source 1 PCF 粒子文件</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="236"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="239"/>
         <source>Select Particle Folder</source>
         <translation>选择粒子文件夹</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="244"/>
         <source>Select Source 1 VMT Material Files</source>
-        <translation>选择 Source 1 VMT 材质文件</translation>
+        <translation type="vanished">选择 Source 1 VMT 材质文件</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="258"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="263"/>
         <source>Select Material Folder</source>
         <translation>选择材质文件夹</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="285"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="293"/>
         <source>No Matching Files Found</source>
         <translation>未找到匹配文件</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="286"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="294"/>
         <source>No %1 files were found in the selected folder or dropped items.</source>
         <translation>所选文件夹或拖入项目中未找到任何 %1 文件。</translation>
     </message>
@@ -2498,78 +2543,83 @@ Do you want to proceed?</source>
         <translation type="vanished">选择 Source 1 PCF 粒子文件</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="317"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="247"/>
+        <source>Select Material Files</source>
+        <translation>选择材质文件</translation>
+    </message>
+    <message>
+        <location filename="../src/qml/cs2importer/Main.qml" line="325"/>
         <source>Map</source>
         <translation>地图</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="324"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="332"/>
         <source>Model</source>
         <translation>模型</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="331"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="339"/>
         <source>Particle</source>
         <translation>粒子</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="338"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="346"/>
         <source>Material</source>
         <translation>材质</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="354"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="362"/>
         <source>Source 1 Game</source>
         <translation>Source 1 游戏</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="391"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="399"/>
         <source>Counter-Strike 2</source>
         <translation>Counter-Strike 2</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="418"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="426"/>
         <source>ADDON NAME:</source>
         <translation>ADDON 名称：</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="481"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="489"/>
         <source>Addon Name</source>
         <translation>Addon 名称</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="524"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="532"/>
         <source>NEW</source>
         <translation>新建</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="615"/>
-        <location filename="../src/qml/cs2importer/Main.qml" line="618"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="623"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="626"/>
         <source>Theme:System</source>
         <translation>主题：跟随系统</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="616"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="624"/>
         <source>Theme:Light</source>
         <translation>主题：浅色</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="617"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="625"/>
         <source>Theme:Dark</source>
         <translation>主题：深色</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="632"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="640"/>
         <source>Check Update</source>
         <translation>检查更新</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="650"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="658"/>
         <source>v%1</source>
         <translation>v%1</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/Main.qml" line="664"/>
+        <location filename="../src/qml/cs2importer/Main.qml" line="672"/>
         <source>LOG</source>
         <translation>日志</translation>
     </message>
@@ -2577,111 +2627,133 @@ Do you want to proceed?</source>
 <context>
     <name>MainController</name>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="126"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="129"/>
         <source>Task in Progress</source>
         <translation>任务进行中</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="127"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="130"/>
         <source>An operation is currently executing. You cannot change tabs until the current operation completes.</source>
         <translation>当前有操作正在执行。在该操作完成前无法切换标签页。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="181"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="184"/>
         <source>Feature in Development</source>
         <translation>功能开发中</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="182"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="185"/>
         <source>Import execution will be connected in the upcoming Workflow integration stage.</source>
         <translation>导入执行将在后续的 Workflow 集成阶段接入。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="215"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="218"/>
         <source>Particle import service is not available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="241"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="244"/>
         <source>Particle Import Completed with Warnings</source>
         <translation>粒子导入完成（包含警告）</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="242"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="245"/>
         <source>Particle Import Complete</source>
         <translation>粒子导入完成</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="246"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="249"/>
         <source>All particles were successfully imported and compiled.</source>
         <translation>所有粒子已成功导入并编译。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="251"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="254"/>
         <source>Import Cancelled</source>
         <translation>导入已取消</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="252"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="255"/>
         <source>Particle import was cancelled by user.</source>
         <translation>粒子导入已被用户取消。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="218"/>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="256"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="221"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="259"/>
         <source>Particle Import Failed</source>
         <translation>粒子导入失败</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="258"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="261"/>
         <source>An error occurred during particle import.</source>
         <translation>粒子导入过程中发生错误。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="277"/>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="305"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="280"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="308"/>
         <source>Map Scan Failed</source>
         <translation>地图扫描失败</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="278"/>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="390"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="281"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="345"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="448"/>
         <source>Material conversion service is not available.</source>
         <translation>材质转换服务不可用。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="307"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="310"/>
         <source>Failed to scan materials from the selected map file(s).</source>
         <translation>无法从所选地图文件中扫描材质。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="324"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="327"/>
         <source>No Materials Found</source>
         <translation>未找到材质</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="325"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="328"/>
         <source>No importable materials or skyboxes were found in the selected map file(s).</source>
         <translation>在所选地图文件中未找到可导入的材质或天空盒。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="395"/>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="449"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="344"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="370"/>
+        <source>Material Scan Failed</source>
+        <translation>材质扫描失败</translation>
+    </message>
+    <message>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="372"/>
+        <source>Failed to scan the selected material files or folders.</source>
+        <translation>扫描所选材质文件或文件夹失败。</translation>
+    </message>
+    <message>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="380"/>
+        <source>No Matching Files Found</source>
+        <translation>未找到匹配文件</translation>
+    </message>
+    <message>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="381"/>
+        <source>No .vmt files or legacy_import .vmat files were found in the selected files or folder.</source>
+        <translation>在所选文件或文件夹中未找到 .vmt 文件或含 legacy_import 的常规 .vmat 文件。</translation>
+    </message>
+    <message>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="453"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="507"/>
         <source>Material Conversion Failed</source>
         <translation>材质转换失败</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="418"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="476"/>
         <source>Material Conversion Completed with Warnings</source>
         <translation>材质转换完成（含警告）</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="419"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="477"/>
         <source>Material Conversion Complete</source>
         <translation>材质转换完成</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="421"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="479"/>
         <source>Converted materials: %1
 Converted skyboxes: %2
 Compiled: %3
@@ -2696,7 +2768,7 @@ Failed: %6</source>
 失败：%6</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="430"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="488"/>
         <source>Converted: %1
 Compiled: %2
 Skipped (native CS2): %3
@@ -2709,27 +2781,27 @@ Failed: %5</source>
 失败：%5</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="441"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="499"/>
         <source>Conversion Cancelled</source>
         <translation>转换已取消</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="442"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="500"/>
         <source>Material conversion was cancelled by user.</source>
         <translation>材质转换已被用户取消。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="445"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="503"/>
         <source>An error occurred during material conversion.</source>
         <translation>材质转换过程中发生错误。</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="471"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="532"/>
         <source>Check for Updates</source>
         <translation>检查更新</translation>
     </message>
     <message>
-        <location filename="../src/UI/Controllers/MainController.cpp" line="472"/>
+        <location filename="../src/UI/Controllers/MainController.cpp" line="533"/>
         <source>You are currently running the latest development version (v%1).</source>
         <translation>当前已是最新开发版本（v%1）。</translation>
     </message>
@@ -2906,282 +2978,412 @@ Failed: %5</source>
 <context>
     <name>MaterialConvertWorkflow</name>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="214"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="420"/>
         <source>Skipping rollback cleanup of file outside destination directory: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="224"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="430"/>
         <source>Failed to remove newly created artifact during rollback: %1 (%2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="232"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="438"/>
         <source>Rolled back %1 newly created file(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="427"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="637"/>
         <source>Destination path traverses outside content directory: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="577"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="790"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="787"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1000"/>
         <source>VTF texture not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="295"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="311"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="325"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="596"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="756"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="813"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1033"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1169"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1400"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1502"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1568"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1608"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1833"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1948"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2017"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2036"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2056"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2073"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="501"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="517"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="531"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="806"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="966"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1023"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1243"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1379"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1610"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1756"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1809"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1848"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2099"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2972"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3038"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3078"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3303"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3420"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3490"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3508"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3527"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3547"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3564"/>
         <source>Material conversion was cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="341"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="547"/>
         <source>Unable to open embedded pack archive &apos;%1&apos; (%2); falling back to Source 1 search targets</source>
         <translation>无法打开内嵌归档“%1”（%2），将回退至 Source 1 搜索路径查找</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="630"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="840"/>
         <source>Unsupported texture export flavor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="904"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1114"/>
         <source>Explicit sprite material &apos;%1&apos; is missing $basetexture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="924"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1134"/>
         <source>Failed to locate VTF &apos;%1&apos; for explicit sprite &apos;%2&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="941"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1151"/>
         <source>Failed to read VTF header &apos;%1&apos; for sprite &apos;%2&apos;: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="966"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1176"/>
         <source>Failed to decode sheet VTF &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1040"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1250"/>
         <source>Failed to decode frame %1 of sprite VTF &apos;%2&apos;: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1101"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1311"/>
         <source>Failed to decode sprite VTF &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1174"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1384"/>
         <source>Empty material relative path specified</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1187"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1397"/>
         <source>Failed to read material &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1197"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1407"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2114"/>
         <source>Skipping &apos;%1&apos;: already shipped natively in CS2</source>
         <translation>已跳过“%1”：CS2 原生已内置该材质</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1204"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1414"/>
         <source>Material VMT not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1218"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1428"/>
         <source>Failed to parse VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1256"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1466"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2201"/>
         <source>Subrect &apos;%1&apos; has invalid or cyclic $material reference: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1273"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1483"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2218"/>
         <source>Subrect &apos;%1&apos; parent material not found: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1288"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1498"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2233"/>
         <source>Failed to parse parent VMT &apos;%1&apos; for subrect &apos;%2&apos;: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1311"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1369"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1521"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1579"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2255"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2365"/>
         <source>Skipping &apos;%1&apos;: Skybox, Sprite, and SpriteCard materials are not supported in regular material conversion</source>
         <translation>已跳过“%1”：常规材质转换不支持 Skybox、Sprite 与 SpriteCard 材质</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1357"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1567"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2353"/>
         <source>Skipping &apos;%1&apos;: material cannot be translated to a CS2 shader</source>
         <translation>已跳过“%1”：该材质无法转换为 CS2 着色器</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1419"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1629"/>
         <source>Failed to export animated atlas &apos;%1&apos; (role &apos;%2&apos;) for &apos;%3&apos;: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1447"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1657"/>
         <source>Failed to export texture &apos;%1&apos; (role &apos;%2&apos;) for &apos;%3&apos;: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1462"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1672"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2933"/>
         <source>Skipping &apos;%1&apos;: %2</source>
         <translation>已跳过“%1”：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1471"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1681"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2942"/>
         <source>Failed to build .vmat for &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1484"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1694"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2954"/>
         <source>Failed to write .vmat &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1507"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1838"/>
+        <source>MKS sequence file contains no frames: %1</source>
+        <translation>MKS 序列帧文件不包含任何帧：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1854"/>
+        <source>MKS sequence frame &apos;%1&apos; not found for &apos;%2&apos;</source>
+        <translation>未找到“%2”引用的 MKS 帧图片“%1”</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1946"/>
+        <source>Roughness texture &apos;%1&apos; not found for &apos;%2&apos;; falling back to physical baseline constant</source>
+        <translation>未找到“%2”引用的粗糙度贴图“%1”，已回退为物理基线常量</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1970"/>
+        <source>Failed to read roughness texture &apos;%1&apos; for &apos;%2&apos; (%3); falling back to physical baseline constant</source>
+        <translation>读取“%2”的粗糙度贴图“%1”失败（%3），已回退为物理基线常量</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1984"/>
+        <source>Failed to remap roughness texture &apos;%1&apos; for &apos;%2&apos;: %3</source>
+        <translation>重映射“%2”的粗糙度贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2000"/>
+        <source>Failed to write remapped roughness texture &apos;%1&apos; for &apos;%2&apos;: %3</source>
+        <translation>写入“%2”重映射后的粗糙度贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2020"/>
+        <source>Failed to reuse roughness texture &apos;%1&apos; for &apos;%2&apos;: %3</source>
+        <translation>复用“%2”的粗糙度贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2104"/>
+        <source>Empty VMAT relative path specified</source>
+        <translation>指定的 VMAT 相对路径为空</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2122"/>
+        <source>Source VMAT file not found: %1</source>
+        <translation>未找到源 VMAT 文件：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2143"/>
+        <source>Failed to read VMAT &apos;%1&apos;: %2</source>
+        <translation>读取 VMAT“%1”失败：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2156"/>
+        <source>Skipping &apos;%1&apos;: VMAT does not contain a valid legacy_import block</source>
+        <translation>跳过“%1”：VMAT 不包含有效的 legacy_import 块</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2176"/>
+        <source>Failed to parse legacy VMAT &apos;%1&apos;: %2</source>
+        <translation>解析旧版 VMAT“%1”失败：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2391"/>
+        <source>Primary texture slot &apos;%1&apos; is missing in VMAT &apos;%2&apos; (source shader: %3)</source>
+        <translation>VMAT“%2”缺少主贴图槽位“%1”（源着色器：%3）</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2413"/>
+        <source>Primary texture slot &apos;%1&apos; has an empty path in VMAT &apos;%2&apos;</source>
+        <translation>VMAT“%2”的主贴图槽位“%1”路径为空</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2435"/>
+        <source>Primary texture &apos;%1&apos; (role &apos;%2&apos;) referenced by VMAT &apos;%3&apos; was not found on disk</source>
+        <translation>磁盘上未找到 VMAT“%3”引用的主贴图“%1”（槽位：%2）</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2444"/>
+        <source>Auxiliary texture &apos;%1&apos; (role &apos;%2&apos;) referenced by VMAT &apos;%3&apos; was not found; degrading gracefully</source>
+        <translation>未找到 VMAT“%3”引用的副贴图“%1”（槽位：%2），已安全降级处理</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2460"/>
+        <source>Failed to build animated atlas from MKS &apos;%1&apos; for VMAT &apos;%2&apos;: %3</source>
+        <translation>从“%2”的 MKS 文件“%1”构建动画图集失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2485"/>
+        <source>Failed to prepare primary texture &apos;%1&apos; for VMAT &apos;%2&apos;: %3</source>
+        <translation>准备“%2”的主贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2494"/>
+        <source>Failed to prepare auxiliary texture &apos;%1&apos; (role &apos;%2&apos;) for VMAT &apos;%3&apos;: %4</source>
+        <translation>准备“%3”的副贴图“%1”（槽位：%2）失败：%4</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2545"/>
+        <source>Translucency texture is missing for &apos;%1&apos;; continuing without separate alpha mask</source>
+        <translation>“%1”缺少透明遮罩贴图，将在不带独立 Alpha 遮罩的情况下继续</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2676"/>
+        <source>Detail texture is missing in &apos;%1&apos;; skipping detail layer</source>
+        <translation>“%1”缺少细节贴图，已跳过细节层</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2725"/>
+        <source>Self-illum mask texture is missing in &apos;%1&apos;; falling back to default full-bright mask</source>
+        <translation>“%1”缺少自发光遮罩贴图，已回退为默认全亮遮罩</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2741"/>
+        <source>Detail texture is missing in &apos;%1&apos;; disabling detail texture feature</source>
+        <translation>“%1”缺少细节贴图，已关闭细节贴图特性</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2977"/>
         <source>Empty explicit sprite VMT path specified</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1520"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2990"/>
         <source>Failed to read sprite VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1530"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3000"/>
         <source>Skipping sprite &apos;%1&apos;: already shipped natively in CS2</source>
         <translation>已跳过精灵材质“%1”：CS2 原生已内置该资源</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1537"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3007"/>
         <source>Explicit sprite VMT not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1551"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3021"/>
         <source>Failed to parse sprite VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1573"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3043"/>
         <source>Empty skybox name specified</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1586"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3056"/>
         <source>Skipping skybox &apos;%1&apos;: already shipped natively in CS2</source>
         <translation>已跳过天空盒“%1”：CS2 原生已内置该资源</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1619"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3089"/>
         <source>Skybox &apos;%1&apos; is missing face VMT: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1632"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3102"/>
         <source>Failed to parse skybox face VMT &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1719"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3189"/>
         <source>Failed to decode any texture for skybox face &apos;%1&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1731"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3201"/>
         <source>No valid skybox faces were found for skybox &apos;%1&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1748"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3218"/>
         <source>Failed to build skybox cubemap &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1759"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3229"/>
         <source>Failed to write skybox texture &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1770"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3240"/>
         <source>Failed to write skybox .vmat &apos;%1&apos;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1848"/>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1879"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3318"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3349"/>
         <source>Included parent VMT not found: %1</source>
         <translation>未找到引用的父级 VMT：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1956"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3428"/>
         <source>Destination content directory is empty</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1962"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3434"/>
         <source>CS2 base directory is required when compiling resources</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1972"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3445"/>
         <source>No materials, sprites, or skyboxes were specified for conversion</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2005"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3478"/>
         <source>Starting material conversion (%1 material(s), %2 sprite(s), %3 skybox(es))</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2083"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3574"/>
         <source>Compiling %1 generated material/texture resource(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2120"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3611"/>
         <source>Resource compilation failed: %1</source>
         <translation type="unfinished">资源编译失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2136"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3627"/>
         <source>Material conversion completed: %1 material(s), %2 sprite(s), %3 skybox(es), %4 skipped native, %5 skipped unsupported, %6 failed, %7 compiled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="2149"/>
+        <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="3640"/>
         <source>Material conversion completed</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3262,37 +3464,41 @@ Failed: %5</source>
         <translation type="vanished">新建</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="108"/>
+        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="117"/>
         <source>MATERIAL FILES</source>
         <translation>材质文件</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="113"/>
+        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="123"/>
         <source>Import referenced materials and skyboxes from VMF or BSP map files</source>
         <translation>从 VMF 或 BSP 地图文件导入引用的材质与天空盒</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="138"/>
+        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="153"/>
         <source>OPTIONS</source>
         <translation>选项</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="170"/>
+        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="185"/>
         <source>Overwrite CS2 Native Materials</source>
         <translation>覆盖 CS2 原版材质</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="172"/>
-        <source>Converts selected VMT files even if Counter-Strike 2 already ships a native material at the same relative path.</source>
-        <translation>即使 Counter-Strike 2 已在相同相对路径下自带原版材质，仍然强制转换所选 VMT 文件。</translation>
+        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="187"/>
+        <source>Converts selected VMT or legacy VMAT files even if Counter-Strike 2 already ships a native material at the same relative path.</source>
+        <translation>即使 Counter-Strike 2 在相同相对路径下已内置原生材质，仍然转换所选的 VMT 或旧版 VMAT 文件。</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="191"/>
+        <source>Converts selected VMT files even if Counter-Strike 2 already ships a native material at the same relative path.</source>
+        <translation type="vanished">即使 Counter-Strike 2 已在相同相对路径下自带原版材质，仍然强制转换所选 VMT 文件。</translation>
+    </message>
+    <message>
+        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="206"/>
         <source>START</source>
         <translation>开始</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="225"/>
+        <location filename="../src/qml/cs2importer/tabs/MaterialTab.qml" line="242"/>
         <source>STOP</source>
         <translation>停止</translation>
     </message>
@@ -3318,7 +3524,7 @@ Failed: %5</source>
     </message>
     <message>
         <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="204"/>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="781"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="827"/>
         <source>failed to allocate grayscale mask image</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3364,57 +3570,63 @@ Failed: %5</source>
     </message>
     <message>
         <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="486"/>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="529"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="575"/>
         <source>failed to allocate roughness output image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="663"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="530"/>
+        <source>failed to allocate remapped roughness output image</source>
+        <translation>分配重映射粗糙度输出图像失败</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="709"/>
         <source>failed to allocate normal output image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="739"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="785"/>
         <source>failed to allocate flipped normal image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="844"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="890"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="932"/>
         <source>failed to allocate metalness output image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="881"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="971"/>
         <source>frame list is empty</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="886"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="976"/>
         <source>maximum atlas dimension must be positive</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="893"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="983"/>
         <source>animation frame is null or has invalid dimensions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="917"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="1007"/>
         <source>grid dimensions exceed maximum atlas dimension</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="941"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="1031"/>
         <source>failed to allocate color atlas image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="951"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="1041"/>
         <source>failed to allocate alpha atlas image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="973"/>
+        <location filename="../src/Domain/Material/MaterialTextureSynthesizer.cpp" line="1063"/>
         <source>failed to scale animation frame for atlas</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4770,41 +4982,41 @@ Failed: %5</source>
         <translation>从 VMF 或 BSP 地图文件导入引用的资源</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="96"/>
+        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="98"/>
         <source>Add</source>
         <translation>添加</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="117"/>
+        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="119"/>
         <source>Folder</source>
         <translation>文件夹</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="139"/>
+        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="141"/>
         <source>Map</source>
         <translation>地图</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="161"/>
+        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="163"/>
         <source>Clear</source>
         <translation>清空</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="254"/>
+        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="264"/>
         <source>Drop files or folders here
 or click Add / Folder / Map</source>
         <translation>将文件或文件夹拖放到此处
 或点击“添加 / 文件夹 / 地图”</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="257"/>
+        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="267"/>
         <source>Drop files or folders here
 or click Add / Folder</source>
         <translation>将文件或文件夹拖放到此处
 或点击“添加 / 文件夹”</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="259"/>
+        <location filename="../src/qml/cs2importer/components/SourceFileListBox.qml" line="269"/>
         <source>Drop files here
 or click Add</source>
         <translation>拖入文件至此
@@ -5200,54 +5412,69 @@ or click Add</source>
 <context>
     <name>VmtParser</name>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="186"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="398"/>
         <source>Failed to parse VMT KeyValues syntax</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="201"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="413"/>
         <source>VMT content does not contain a root shader section</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="222"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="199"/>
         <source>Patch VMT is missing a required &apos;include&apos; directive</source>
         <translation>Patch VMT 缺少必需的 include 指令</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="233"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="210"/>
         <source>Patch VMT contains an invalid &apos;include&apos; path: %1</source>
         <translation>Patch VMT 包含无效的 include 路径：%1</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="270"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="247"/>
         <source>Cyclic Patch VMT include detected</source>
         <translation>检测到 Patch VMT 循环引用</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="279"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="256"/>
         <source>Patch VMT include depth exceeds maximum limit (%1)</source>
         <translation>Patch VMT 继承深度超过最大限制（%1）</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="297"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="274"/>
         <source>Failed to load included parent VMT &apos;%1&apos;</source>
         <translation>加载引用的父级 VMT 失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="331"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="308"/>
         <source>Ignoring non-standard top-level parameter &apos;%1&apos; in Patch VMT</source>
         <translation>已忽略 Patch VMT 中的非标准顶层参数“%1”</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="348"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="325"/>
         <source>Ignoring unknown section &apos;%1&apos; in Patch VMT</source>
         <translation>已忽略 Patch VMT 中的未知子块“%1”</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Material/VmtParser.cpp" line="365"/>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="342"/>
         <source>Patch shader requires an include resolver and was not flattened</source>
         <translation>Patch 着色器需要提供 include 解析回调，当前未展平</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="675"/>
+        <source>VMAT file uses KV3 format and does not contain a legacy_import block</source>
+        <translation>VMAT 文件为 KV3 格式，不包含 legacy_import 块</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="691"/>
+        <source>Failed to parse VMAT KeyValues syntax</source>
+        <translation>解析 VMAT KeyValues 语法失败</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Material/VmtParser.cpp" line="699"/>
+        <source>VMAT file does not contain a valid legacy_import block</source>
+        <translation>VMAT 文件不包含有效的 legacy_import 块</translation>
     </message>
 </context>
 <context>

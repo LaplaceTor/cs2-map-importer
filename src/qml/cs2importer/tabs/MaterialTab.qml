@@ -12,8 +12,17 @@ Item {
     property var bspSourceMap: ({})
     property string selectedVmtPath: selectedFiles.length > 0 ? selectedFiles[0] : ""
     readonly property bool isBusy: root.mainController
-        ? (root.mainController.isProcessing || root.mainController.isScanningMap)
+        ? (root.mainController.isProcessing || root.mainController.isScanningMap || root.mainController.isScanningMaterials)
         : false
+    readonly property bool requiresSource1: {
+        for (let i = 0; i < root.selectedFiles.length; ++i) {
+            let item = root.selectedFiles[i]
+            if (!item || !item.toLowerCase().endsWith(".vmat")) {
+                return true
+            }
+        }
+        return false
+    }
 
     signal requestBrowseVmt()
     signal requestBrowseVmtFolder()
@@ -107,9 +116,10 @@ Item {
                 objectName: "materialFilesBox"
                 titleText: qsTr("MATERIAL FILES")
                 files: root.selectedFiles
-                allowedExtensions: [".vmt"]
+                allowedExtensions: [".vmt", ".vmat"]
                 allowFolders: true
                 allowMapImport: true
+                useAsyncPathScan: true
                 mapButtonToolTip: qsTr("Import referenced materials and skyboxes from VMF or BSP map files")
                 pathExpander: root.mainController
                 enabledState: !root.isBusy
@@ -120,6 +130,11 @@ Item {
                 onAddRequested: root.requestBrowseVmt()
                 onAddFolderRequested: root.requestBrowseVmtFolder()
                 onAddFromMapRequested: root.requestBrowseMap()
+                onRawPathsDropped: function(rawPaths) {
+                    if (root.mainController && rawPaths && rawPaths.length > 0) {
+                        root.mainController.scanMaterialSources(rawPaths)
+                    }
+                }
                 onEmptySelectionEncountered: root.emptyFolderEncountered()
                 onFilesChanged: root.selectedFiles = files
                 onFileRemoved: function(idx) {
@@ -169,7 +184,7 @@ Item {
                             width: parent.width
                             text: qsTr("Overwrite CS2 Native Materials")
                             checked: false
-                            ToolTip.text: qsTr("Converts selected VMT files even if Counter-Strike 2 already ships a native material at the same relative path.")
+                            ToolTip.text: qsTr("Converts selected VMT or legacy VMAT files even if Counter-Strike 2 already ships a native material at the same relative path.")
                             ToolTip.visible: hovered
                         }
                     }
@@ -191,7 +206,9 @@ Item {
                 text: qsTr("START")
                 font.bold: true
                 enabled: !root.isBusy &&
-                         (root.gameViewModel && root.gameViewModel.isS1Valid && root.gameViewModel.isS2Valid && root.selectedFiles.length > 0)
+                         root.selectedFiles.length > 0 &&
+                         (root.gameViewModel && root.gameViewModel.isS2Valid &&
+                          (!root.requiresSource1 || root.gameViewModel.isS1Valid))
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 

@@ -48,6 +48,9 @@ void MainController::cancelAllOperations() {
     if (m_materialConvertService && m_materialConvertService->isScanningMap()) {
         m_materialConvertService->cancelCurrentMapScan();
     }
+    if (m_materialConvertService && m_materialConvertService->isScanningSources()) {
+        m_materialConvertService->cancelCurrentSourceScan();
+    }
 }
 
 QStringList MainController::expandSourcePaths(
@@ -121,7 +124,7 @@ QStringList MainController::expandSourcePaths(
 }
 
 void MainController::setActiveTab(int tab) {
-    if (m_isProcessing || m_isScanningMap) {
+    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials) {
         emit alertRequested(
             QCoreApplication::translate("MainController", "Task in Progress"),
             QCoreApplication::translate("MainController", "An operation is currently executing. You cannot change tabs until the current operation completes.")
@@ -268,7 +271,7 @@ void MainController::scanMapMaterials(
     const QString& source1GameDir,
     const QString& s1GameInfoDir
 ) {
-    if (m_isProcessing || m_isScanningMap || mapPaths.isEmpty()) {
+    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || mapPaths.isEmpty()) {
         return;
     }
 
@@ -331,17 +334,72 @@ void MainController::scanMapMaterials(
     );
 }
 
+void MainController::scanMaterialSources(const QStringList& rawPaths) {
+    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || rawPaths.isEmpty()) {
+        return;
+    }
+
+    if (!m_materialConvertService) {
+        emit alertRequested(
+            QCoreApplication::translate("MainController", "Material Scan Failed"),
+            QCoreApplication::translate("MainController", "Material conversion service is not available."));
+        return;
+    }
+
+    Application::Material::MaterialSourceScanRequest request;
+    request.rawPaths = rawPaths;
+
+    m_isScanningMaterials = true;
+    emit isScanningMaterialsChanged();
+
+    QPointer<MainController> self(this);
+    (void)m_materialConvertService->scanMaterialSourcesAsync(
+        request,
+        [self](const Core::Result<Application::Material::MaterialSourceScanResultDTO>& result) {
+            if (!self) {
+                return;
+            }
+            self->m_isScanningMaterials = false;
+            emit self->isScanningMaterialsChanged();
+
+            if (result.isCancelled()) {
+                return;
+            }
+            if (result.isFailure()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "Material Scan Failed"),
+                    result.message().isEmpty()
+                        ? QCoreApplication::translate("MainController", "Failed to scan the selected material files or folders.")
+                        : result.message());
+                return;
+            }
+
+            const auto& data = result.value();
+            if (data.acceptedPaths.isEmpty()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "No Matching Files Found"),
+                    QCoreApplication::translate(
+                        "MainController",
+                        "No .vmt files or legacy_import .vmat files were found in the selected files or folder."));
+                return;
+            }
+
+            emit self->materialSourcesScanned(data.acceptedPaths);
+        }
+    );
+}
+
 void MainController::startMaterialConversion(
     const QString& source1GameDir,
     const QString& cs2BaseDir,
     const QString& addonName,
-    const QStringList& sourceVmtPaths,
+    const QStringList& sourceMaterialPaths,
     bool overwriteNativeAssets,
     const QString& s1GameType,
     const QString& s1GameInfoDir,
     const QStringList& extraPackArchives
 ) {
-    if (m_isProcessing || m_isScanningMap) {
+    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials) {
         return;
     }
 
@@ -362,7 +420,7 @@ void MainController::startMaterialConversion(
     request.regularMaterialsOnly = true;
 
     const QString skyboxPrefix = QStringLiteral("[Skybox] ");
-    for (const QString& rawItem : sourceVmtPaths) {
+    for (const QString& rawItem : sourceMaterialPaths) {
         const QString item = rawItem.trimmed();
         if (item.isEmpty()) {
             continue;
@@ -381,7 +439,7 @@ void MainController::startMaterialConversion(
             && slashNorm.startsWith(QStringLiteral("materials/"), Qt::CaseInsensitive)) {
             request.materialRelativePaths.append(slashNorm.toLower());
         } else {
-            request.sourceVmtPaths.append(item);
+            request.sourceMaterialPaths.append(item);
         }
     }
     request.allowExplicitSkyboxes = !request.skyboxNames.isEmpty();
@@ -462,6 +520,9 @@ void MainController::stopImport() {
     }
     if (m_materialConvertService && m_materialConvertService->isScanningMap()) {
         m_materialConvertService->cancelCurrentMapScan();
+    }
+    if (m_materialConvertService && m_materialConvertService->isScanningSources()) {
+        m_materialConvertService->cancelCurrentSourceScan();
     }
 }
 

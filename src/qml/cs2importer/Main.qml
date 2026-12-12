@@ -63,6 +63,9 @@ ApplicationWindow {
         function onMapMaterialsScanned(entries, extraPackArchives, warnings) {
             materialTab.addMapEntries(entries, extraPackArchives)
         }
+        function onMaterialSourcesScanned(acceptedPaths) {
+            materialTab.addFiles(acceptedPaths)
+        }
     }
 
     Connections {
@@ -241,15 +244,17 @@ ApplicationWindow {
 
     FileDialog {
         id: vmtFileDialog
-        title: qsTr("Select Source 1 VMT Material Files")
-        nameFilters: ["Material files (*.vmt)", "All files (*.*)"]
+        title: qsTr("Select Material Files")
+        nameFilters: ["Material files (*.vmt *.vmat)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
         onAccepted: {
             let paths = []
             for (let i = 0; i < selectedFiles.length; ++i) {
                 paths.push(window.fileUrlToNativePath(selectedFiles[i]))
             }
-            materialTab.addFiles(paths)
+            if (window.mainController && paths.length > 0) {
+                window.mainController.scanMaterialSources(paths)
+            }
         }
     }
 
@@ -257,7 +262,10 @@ ApplicationWindow {
         id: vmtFolderDialog
         title: qsTr("Select Material Folder")
         onAccepted: {
-            materialTab.addFolder(window.fileUrlToNativePath(selectedFolder))
+            let folderPath = window.fileUrlToNativePath(selectedFolder)
+            if (window.mainController && folderPath) {
+                window.mainController.scanMaterialSources([folderPath])
+            }
         }
     }
 
@@ -304,7 +312,7 @@ ApplicationWindow {
         TabBar {
             id: navTabBar
             Layout.fillWidth: true
-            enabled: !(window.mainController && (window.mainController.isProcessing || window.mainController.isScanningMap))
+            enabled: !(window.mainController && (window.mainController.isProcessing || window.mainController.isScanningMap || window.mainController.isScanningMaterials))
             currentIndex: window.mainController ? window.mainController.activeTab : 0
 
             onCurrentIndexChanged: {
@@ -593,7 +601,7 @@ ApplicationWindow {
                 onRequestBrowseVmt: vmtFileDialog.open()
                 onRequestBrowseVmtFolder: vmtFolderDialog.open()
                 onRequestBrowseMap: materialMapFileDialog.open()
-                onEmptyFolderEncountered: window.showEmptyFolderAlert(".vmt")
+                onEmptyFolderEncountered: window.showEmptyFolderAlert(".vmt / .vmat")
             }
         }
 

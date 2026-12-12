@@ -1310,7 +1310,12 @@ Core::Result<VmatBuildOutput> MaterialTranslator::buildVmat(
         if (!metalPath.isEmpty()) {
             props.set(QStringLiteral("TextureMetalness1"), metalPath);
         }
-        props.set(QStringLiteral("TextureAmbientOcclusion1"), QString::fromLatin1(kDefaultAoTexture));
+        props.set(
+            QStringLiteral("TextureAmbientOcclusion1"),
+            resolveExportedPath(
+                exportedPaths,
+                QStringLiteral("TextureAmbientOcclusion1"),
+                QString::fromLatin1(kDefaultAoTexture)));
 
         if (alphaTest) {
             const QString transPath = resolveExportedPath(exportedPaths, QStringLiteral("TextureTranslucency1"));
@@ -1398,8 +1403,18 @@ Core::Result<VmatBuildOutput> MaterialTranslator::buildVmat(
             props.set(QStringLiteral("TextureMetalness2"), metal2);
         }
 
-        props.set(QStringLiteral("TextureAmbientOcclusion1"), QString::fromLatin1(kDefaultAoTexture));
-        props.set(QStringLiteral("TextureAmbientOcclusion2"), QString::fromLatin1(kDefaultAoTexture));
+        props.set(
+            QStringLiteral("TextureAmbientOcclusion1"),
+            resolveExportedPath(
+                exportedPaths,
+                QStringLiteral("TextureAmbientOcclusion1"),
+                QString::fromLatin1(kDefaultAoTexture)));
+        props.set(
+            QStringLiteral("TextureAmbientOcclusion2"),
+            resolveExportedPath(
+                exportedPaths,
+                QStringLiteral("TextureAmbientOcclusion2"),
+                QString::fromLatin1(kDefaultAoTexture)));
 
         if (vmt.hasParam(QStringLiteral("$blendsoftness"))) {
             props.set(
@@ -1586,7 +1601,9 @@ Core::Result<VmatBuildOutput> MaterialTranslator::buildVmat(
             props.set(QStringLiteral("F_SELF_ILLUM"), QStringLiteral("1"));
         }
 
-        if (features.detailTexture) {
+        const QString detailPath = resolveExportedPath(exportedPaths, QStringLiteral("TextureDetail"));
+        const bool enableDetailTexture = features.detailTexture && !detailPath.isEmpty();
+        if (enableDetailTexture) {
             const int detailBlendMode = vmt.intParam(QStringLiteral("$detailblendmode"), 0);
             props.set(
                 QStringLiteral("F_DETAIL_TEXTURE"),
@@ -1690,11 +1707,8 @@ Core::Result<VmatBuildOutput> MaterialTranslator::buildVmat(
             }
         }
 
-        if (features.detailTexture) {
-            const QString detailPath = resolveExportedPath(exportedPaths, QStringLiteral("TextureDetail"));
-            if (!detailPath.isEmpty()) {
-                props.set(QStringLiteral("TextureDetail"), detailPath);
-            }
+        if (enableDetailTexture) {
+            props.set(QStringLiteral("TextureDetail"), detailPath);
             props.set(QStringLiteral("TextureDetailMask"), QString::fromLatin1(kDefaultDetailMask));
             if (const auto dVec = vmt.vec2Param(QStringLiteral("$detailscale")); dVec.has_value()) {
                 props.set(QStringLiteral("g_vDetailTexCoordScale"), formatVec2((*dVec)[0], (*dVec)[1]));

@@ -37,6 +37,23 @@ public:
         const QString& relativeVmtPath = {},
         const VmtIncludeResolver& includeResolver = {});
 
+    /**
+     * @brief Lightweight pre-filter check for a CS2 .vmat file's `legacy_import` block.
+     *
+     * Cleanly rejects KV3 .vmat files, modern .vmat files without `legacy_import`, and
+     * malformed/empty `legacy_import` sections without running Patch include resolution.
+     */
+    static VmatLegacyInspectResult inspectLegacyVmat(const QByteArray& utf8Content);
+
+    /**
+     * @brief Parses a source1import-generated CS2 .vmat file, extracting Layer0 texture
+     *        properties and parsing the embedded `legacy_import` VMT section.
+     */
+    static Core::Result<VmatLegacyDocument> parseLegacyVmat(
+        const QByteArray& utf8Content,
+        const QString& relativePath = {},
+        const VmtIncludeResolver& includeResolver = {});
+
     static QString normalizeShaderName(const QString& rawShaderName);
     static QString normalizeVmtPath(const QString& rawPath);
     static std::optional<VmtColor> parseColor(const QString& rawValue);

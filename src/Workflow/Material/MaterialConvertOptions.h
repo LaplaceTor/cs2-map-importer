@@ -5,6 +5,7 @@
 
 #include <QHash>
 #include <QStringList>
+#include <QVector>
 
 #include "Core/Path/FilesystemPath.h"
 #include "Domain/Game/SearchTarget.h"
@@ -18,6 +19,16 @@ class VpkIndex;
 namespace Workflow::Material {
 
 /**
+ * @brief Local source1import CS2 .vmat input carrying its texture lookup roots.
+ */
+struct LegacyVmatInput {
+    QString canonicalVmatRelPath;
+    Core::Path::FilesystemPath sourceVmatFile;
+    std::vector<Core::Path::FilesystemPath> textureRoots;
+    std::vector<Core::Path::FilesystemPath> virtualMaterialRoots;
+};
+
+/**
  * @brief Input options for MaterialConvertWorkflow::execute.
  */
 struct MaterialConvertOptions {
@@ -29,6 +40,7 @@ struct MaterialConvertOptions {
     Domain::Package::PackArchivePool* archivePool = nullptr;
 
     QStringList materialRelativePaths;
+    QVector<LegacyVmatInput> legacyVmatInputs;
     QStringList explicitSpriteVmtPaths;
     QStringList skyboxNames;
 

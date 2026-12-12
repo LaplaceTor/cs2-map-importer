@@ -88,4 +88,22 @@ struct VmtMaterial {
     QString normalizedTexturePath(const QString& key) const;
 };
 
+/**
+ * @brief Lightweight pre-filter inspection outcome for a CS2 .vmat file.
+ */
+struct VmatLegacyInspectResult {
+    bool hasLegacyImport = false;
+    QString normalizedShaderName;
+    QString sourceShader;
+};
+
+/**
+ * @brief Parsed source1import .vmat document combining Layer0 texture slots and legacy_import VMT.
+ */
+struct VmatLegacyDocument {
+    VmtMaterial vmt;
+    QString sourceShader;
+    QHash<QString, QString> layer0Textures;
+};
+
 } // namespace Domain::Material

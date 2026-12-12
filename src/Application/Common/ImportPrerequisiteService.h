@@ -53,6 +53,11 @@ public:
         const BaseImportRequest& request,
         const Workflow::Common::ImportContext& context) const;
 
+    Core::Result<ValidatedBaseImport> prepare(
+        const BaseImportRequest& request,
+        const Workflow::Common::ImportContext& context,
+        bool requireSource1) const;
+
     std::shared_ptr<Environment::VpkSignatureLeaseService> leaseService() const noexcept;
     void setLeaseService(std::shared_ptr<Environment::VpkSignatureLeaseService> leaseService) noexcept;
 

@@ -24,6 +24,7 @@ class MainController : public QObject {
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
     Q_PROPERTY(bool isProcessing READ isProcessing NOTIFY isProcessingChanged)
     Q_PROPERTY(bool isScanningMap READ isScanningMap NOTIFY isScanningMapChanged)
+    Q_PROPERTY(bool isScanningMaterials READ isScanningMaterials NOTIFY isScanningMaterialsChanged)
     Q_PROPERTY(bool canStart READ canStart NOTIFY canStartChanged)
 
 public:
@@ -49,6 +50,7 @@ public:
 
     bool isProcessing() const noexcept { return m_isProcessing; }
     bool isScanningMap() const noexcept { return m_isScanningMap; }
+    bool isScanningMaterials() const noexcept { return m_isScanningMaterials; }
     bool canStart() const noexcept { return m_canStart; }
 
     Q_INVOKABLE QStringList expandSourcePaths(
@@ -72,11 +74,15 @@ public:
         const QString& s1GameInfoDir = QString()
     );
 
+    Q_INVOKABLE void scanMaterialSources(
+        const QStringList& rawPaths
+    );
+
     Q_INVOKABLE void startMaterialConversion(
         const QString& source1GameDir,
         const QString& cs2BaseDir,
         const QString& addonName,
-        const QStringList& sourceVmtPaths,
+        const QStringList& sourceMaterialPaths,
         bool overwriteNativeAssets = false,
         const QString& s1GameType = QString(),
         const QString& s1GameInfoDir = QString(),
@@ -112,6 +118,7 @@ signals:
     void themeChanged();
     void isProcessingChanged();
     void isScanningMapChanged();
+    void isScanningMaterialsChanged();
     void canStartChanged();
     void particleImportFailed(const QString& message);
     void materialConversionFailed(const QString& message);
@@ -119,6 +126,7 @@ signals:
         const QStringList& entries,
         const QStringList& extraPackArchives,
         const QStringList& warnings);
+    void materialSourcesScanned(const QStringList& acceptedPaths);
     void alertRequested(const QString& title, const QString& message);
     void logWindowToggleRequested();
 
@@ -129,6 +137,7 @@ private:
     QString m_theme = QStringLiteral("system");
     bool m_isProcessing = false;
     bool m_isScanningMap = false;
+    bool m_isScanningMaterials = false;
     bool m_canStart = false;
     UI::ViewModels::LogViewModel* m_logViewModel = nullptr;
     std::shared_ptr<Application::Particle::ParticleImportService> m_particleImportService;

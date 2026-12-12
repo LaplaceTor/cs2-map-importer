@@ -13,9 +13,12 @@
 #include "Application/Environment/GameEnvironmentService.h"
 #include "Application/Package/VpkIndexService.h"
 #include "Core/Error/ErrorCode.h"
+#include "Core/Error/ExecutionGuard.h"
+#include "Core/FileSystem/FileSystem.h"
 #include "Core/Logging/TaskLoggingContext.h"
 #include "Domain/Game/GameInstallationResolver.h"
 #include "Domain/Map/MapAssetScanner.h"
+#include "Domain/Material/VmtParser.h"
 #include "Workflow/Common/ImportContext.h"
 #include "Workflow/Material/MaterialConvertOptions.h"
 #include "Workflow/Material/MaterialConvertWorkflow.h"
@@ -64,7 +67,7 @@ MaterialConvertRequest sanitizeRequest(const MaterialConvertRequest& request)
     cleaned.s1GameInfoDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
     cleaned.addonName = request.addonName.trimmed();
     cleaned.gameId = request.gameId.trimmed();
-    cleaned.sourceVmtPaths = cleanLocalPathList(request.sourceVmtPaths);
+    cleaned.sourceMaterialPaths = cleanLocalPathList(request.sourceMaterialPaths);
     cleaned.materialRelativePaths = cleanRelativeList(request.materialRelativePaths);
     cleaned.explicitSpriteVmtPaths = cleanRelativeList(request.explicitSpriteVmtPaths);
     cleaned.skyboxNames = cleanRelativeList(request.skyboxNames);
@@ -84,33 +87,139 @@ QString normalizeSearchRoot(QString root)
     return root;
 }
 
-void resolveLocalVmtInputs(
-    const QStringList& sourceVmtPaths,
+bool isSkyboxVmatPath(const QString& absPath)
+{
+    QString slashPath = absPath;
+    slashPath.replace(u'\\', u'/');
+    const QString lower = slashPath.toLower();
+    return lower.contains(QStringLiteral("/materials/skybox/"))
+        || lower.startsWith(QStringLiteral("materials/skybox/"));
+}
+
+bool isEligibleLegacyVmatFile(const QString& absPath)
+{
+    if (isSkyboxVmatPath(absPath)) {
+        return false;
+    }
+
+    Core::Error::ExecutionContext readCtx{
+        .stage = QStringLiteral("Inspecting VMAT for legacy_import"),
+        .resourcePath = absPath
+    };
+    auto bytesRes = Core::Error::ExecutionGuard::guard([&]() -> Core::Result<QByteArray> {
+        return Core::Result<QByteArray>::success(Core::FileSystem::FileSystem::readAll(absPath));
+    }, readCtx);
+    if (!bytesRes.isSuccess()) {
+        return false;
+    }
+
+    const Domain::Material::VmatLegacyInspectResult inspect =
+        Domain::Material::VmtParser::inspectLegacyVmat(bytesRes.value());
+    if (!inspect.hasLegacyImport) {
+        return false;
+    }
+
+    const QString& shader = inspect.normalizedShaderName;
+    if (shader == QLatin1String("sky")
+        || shader == QLatin1String("sprite")
+        || shader == QLatin1String("spritecard")) {
+        return false;
+    }
+    return true;
+}
+
+QString normalizeMaterialStem(const QString& relPath)
+{
+    QString norm = relPath.trimmed();
+    norm.replace(u'\\', u'/');
+    while (norm.startsWith(u'/')) {
+        norm.remove(0, 1);
+    }
+    norm = norm.toLower();
+    if (norm.isEmpty()) {
+        return {};
+    }
+    if (!norm.startsWith(QStringLiteral("materials/"))) {
+        norm.prepend(QStringLiteral("materials/"));
+    }
+    if (norm.endsWith(QStringLiteral(".vmt"))) {
+        norm.chop(4);
+    } else if (norm.endsWith(QStringLiteral(".vmat"))) {
+        norm.chop(5);
+    }
+    return norm;
+}
+
+bool requestRequiresSource1(const MaterialConvertRequest& request)
+{
+    if (!request.materialRelativePaths.isEmpty()
+        || !request.explicitSpriteVmtPaths.isEmpty()
+        || !request.skyboxNames.isEmpty()
+        || !request.extraPackArchives.isEmpty()) {
+        return true;
+    }
+
+    bool sawAnyVmat = false;
+    for (const QString& rawPath : request.sourceMaterialPaths) {
+        const QFileInfo fi(rawPath);
+        if (!fi.exists()) {
+            continue;
+        }
+        if (fi.isFile()) {
+            const QString lower = fi.fileName().toLower();
+            if (lower.endsWith(QStringLiteral(".vmat"))) {
+                sawAnyVmat = true;
+            } else {
+                return true;
+            }
+        } else if (fi.isDir()) {
+            QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString f = it.next();
+                if (f.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
+                    return true;
+                }
+                if (f.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
+                    sawAnyVmat = true;
+                }
+            }
+        }
+    }
+
+    return !sawAnyVmat;
+}
+
+void resolveLocalMaterialInputs(
+    const QStringList& sourceMaterialPaths,
     Workflow::Material::MaterialConvertOptions& options,
     const Workflow::Common::ImportContext& context)
 {
-    if (sourceVmtPaths.isEmpty()) {
+    if (sourceMaterialPaths.isEmpty()) {
         return;
     }
 
-    QStringList expandedFiles;
+    QStringList expandedVmtFiles;
+    QStringList expandedVmatFiles;
     QSet<QString> seenFiles;
     auto pushFile = [&](const QString& filePath) {
         const QString cleaned = QDir::cleanPath(filePath);
         const QString lower = cleaned.toLower();
-        if (!lower.endsWith(QStringLiteral(".vmt"))) {
+        if (seenFiles.contains(lower)) {
             return;
         }
-        if (!seenFiles.contains(lower)) {
+        if (lower.endsWith(QStringLiteral(".vmt"))) {
             seenFiles.insert(lower);
-            expandedFiles.append(cleaned);
+            expandedVmtFiles.append(cleaned);
+        } else if (lower.endsWith(QStringLiteral(".vmat"))) {
+            seenFiles.insert(lower);
+            expandedVmatFiles.append(cleaned);
         }
     };
 
-    for (const QString& rawPath : sourceVmtPaths) {
+    for (const QString& rawPath : sourceMaterialPaths) {
         const QFileInfo fi(rawPath);
         if (!fi.exists()) {
-            context.warning(MaterialConvertService::tr("Source VMT path does not exist: %1").arg(rawPath));
+            context.warning(MaterialConvertService::tr("Source material path does not exist: %1").arg(rawPath));
             continue;
         }
         if (fi.isDir()) {
@@ -118,7 +227,8 @@ void resolveLocalVmtInputs(
             QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
             while (it.hasNext()) {
                 const QString f = it.next();
-                if (f.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
+                if (f.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)
+                    || f.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
                     dirMatches.append(f);
                 }
             }
@@ -127,8 +237,9 @@ void resolveLocalVmtInputs(
                 pushFile(f);
             }
         } else if (fi.isFile()) {
-            if (!fi.fileName().endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
-                context.warning(MaterialConvertService::tr("Ignoring non-VMT source file: %1").arg(rawPath));
+            if (!fi.fileName().endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)
+                && !fi.fileName().endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
+                context.warning(MaterialConvertService::tr("Ignoring unsupported source file: %1").arg(rawPath));
                 continue;
             }
             pushFile(fi.absoluteFilePath());
@@ -155,8 +266,14 @@ void resolveLocalVmtInputs(
         }
     }
     QSet<QString> seenMaterialRelPaths;
+    QSet<QString> seenVmtStems;
     for (const QString& existing : options.materialRelativePaths) {
-        seenMaterialRelPaths.insert(existing.trimmed().toLower());
+        const QString trimmedLower = existing.trimmed().toLower();
+        seenMaterialRelPaths.insert(trimmedLower);
+        const QString stem = normalizeMaterialStem(trimmedLower);
+        if (!stem.isEmpty()) {
+            seenVmtStems.insert(stem);
+        }
     }
 
     auto registerLocalRoot = [&](const QString& candidateRoot) {
@@ -171,7 +288,8 @@ void resolveLocalVmtInputs(
             MaterialConvertService::tr("Using local virtual Source 1 root: %1").arg(normalizedRoot));
     };
 
-    for (const QString& absPath : expandedFiles) {
+    // Pass 1: resolve all .vmt inputs first so source VMT always wins over .vmat at the same relative path.
+    for (const QString& absPath : expandedVmtFiles) {
         QString slashPath = absPath;
         slashPath.replace(u'\\', u'/');
         const QStringList parts = slashPath.split(u'/', Qt::KeepEmptyParts);
@@ -209,6 +327,7 @@ void resolveLocalVmtInputs(
                 seenMaterialRelPaths.insert(relPath);
                 options.materialRelativePaths.append(relPath);
             }
+            seenVmtStems.insert(normalizeMaterialStem(relPath));
         } else {
             // Fallback for loose VMTs located outside any "materials/" directory hierarchy.
             const QFileInfo fi(absPath);
@@ -241,11 +360,107 @@ void resolveLocalVmtInputs(
                 seenMaterialRelPaths.insert(relPath);
                 options.materialRelativePaths.append(relPath);
             }
+            seenVmtStems.insert(normalizeMaterialStem(relPath));
             context.warning(
                 MaterialConvertService::tr(
                     "VMT '%1' is outside a 'materials/' folder; mapping as '%2' and treating its directory as a virtual materials root")
                     .arg(absPath, relPath));
         }
+    }
+
+    // Pass 2: resolve legacy .vmat inputs, skipping any stem already provided by a source .vmt.
+    QSet<QString> seenVmatRelPaths;
+    const QString destContentKey = options.destContentDir.isEmpty()
+        ? QString()
+        : normalizeSearchRoot(options.destContentDir.toString()).toLower();
+
+    for (const QString& absPath : expandedVmatFiles) {
+        QString slashPath = absPath;
+        slashPath.replace(u'\\', u'/');
+        const QStringList parts = slashPath.split(u'/', Qt::KeepEmptyParts);
+
+        QVector<int> materialsIndices;
+        for (int i = 1; i <= parts.size() - 2; ++i) {
+            if (parts.at(i).compare(QStringLiteral("materials"), Qt::CaseInsensitive) == 0) {
+                materialsIndices.append(i);
+            }
+        }
+
+        Workflow::Material::LegacyVmatInput vmatInput;
+        vmatInput.sourceVmatFile = Core::Path::FilesystemPath(absPath);
+
+        if (!materialsIndices.isEmpty()) {
+            int primaryIdx = materialsIndices.last();
+            for (const int idx : materialsIndices) {
+                const QString candidateKey = normalizeSearchRoot(parts.mid(0, idx).join(u'/')).toLower();
+                if (!destContentKey.isEmpty() && candidateKey == destContentKey) {
+                    primaryIdx = idx;
+                    break;
+                }
+            }
+
+            QSet<QString> seenTexRoots;
+            auto pushTexRoot = [&](const QString& candidate) {
+                const QString normRoot = normalizeSearchRoot(candidate);
+                const QString key = normRoot.toLower();
+                if (!normRoot.isEmpty() && !seenTexRoots.contains(key)) {
+                    seenTexRoots.insert(key);
+                    vmatInput.textureRoots.emplace_back(normRoot);
+                }
+            };
+            pushTexRoot(parts.mid(0, primaryIdx).join(u'/'));
+            for (int k = materialsIndices.size() - 1; k >= 0; --k) {
+                const int idx = materialsIndices.at(k);
+                if (idx != primaryIdx) {
+                    pushTexRoot(parts.mid(0, idx).join(u'/'));
+                }
+            }
+
+            vmatInput.canonicalVmatRelPath = parts.mid(primaryIdx).join(u'/').toLower();
+        } else {
+            const QFileInfo fi(absPath);
+            const QString parentDir = normalizeSearchRoot(fi.absolutePath());
+            if (!parentDir.isEmpty()) {
+                vmatInput.virtualMaterialRoots.emplace_back(parentDir);
+            }
+
+            const QString lowerName = fi.fileName().toLower();
+            QString relPath = QStringLiteral("materials/%1").arg(lowerName);
+            if (seenVmatRelPaths.contains(relPath)) {
+                const QString folderTag = QFileInfo(parentDir).fileName().toLower();
+                const QString basePrefix = folderTag.isEmpty()
+                    ? QStringLiteral("materials")
+                    : QStringLiteral("materials/%1").arg(folderTag);
+                relPath = QStringLiteral("%1/%2").arg(basePrefix, lowerName);
+                int suffix = 1;
+                while (seenVmatRelPaths.contains(relPath)) {
+                    relPath = QStringLiteral("%1/%2_%3.vmat")
+                                  .arg(basePrefix, fi.completeBaseName().toLower())
+                                  .arg(suffix++);
+                }
+            }
+
+            vmatInput.canonicalVmatRelPath = relPath;
+            context.warning(
+                MaterialConvertService::tr(
+                    "VMAT '%1' is outside a 'materials/' folder; mapping as '%2' and treating its directory as a virtual materials root")
+                    .arg(absPath, relPath));
+        }
+
+        const QString stem = normalizeMaterialStem(vmatInput.canonicalVmatRelPath);
+        if (!stem.isEmpty() && seenVmtStems.contains(stem)) {
+            context.info(
+                MaterialConvertService::tr(
+                    "Skipping VMAT '%1': superseded by source VMT at '%2'")
+                    .arg(absPath, stem + QStringLiteral(".vmt")));
+            continue;
+        }
+
+        if (seenVmatRelPaths.contains(vmatInput.canonicalVmatRelPath)) {
+            continue;
+        }
+        seenVmatRelPaths.insert(vmatInput.canonicalVmatRelPath);
+        options.legacyVmatInputs.push_back(std::move(vmatInput));
     }
 }
 
@@ -297,7 +512,8 @@ Core::Result<MaterialConvertResultDTO> executeConversionInternal(
             MaterialConvertService::tr("Prerequisite service is unavailable"));
     }
 
-    auto prereqResult = prereqService->prepare(request, context);
+    const bool requireSource1 = requestRequiresSource1(request);
+    auto prereqResult = prereqService->prepare(request, context, requireSource1);
     if (!prereqResult.isSuccess()) {
         if (prereqResult.isCancelled()) {
             return Core::Result<MaterialConvertResultDTO>::cancelled(prereqResult.message());
@@ -319,7 +535,9 @@ Core::Result<MaterialConvertResultDTO> executeConversionInternal(
     }
 
     Workflow::Material::MaterialConvertOptions options;
-    options.searchTargets = resolveSearchTargets(base);
+    if (!base.source1GameDir.isEmpty()) {
+        options.searchTargets = resolveSearchTargets(base);
+    }
     options.destContentDir = *resolvedContentDir;
     options.cs2BaseDir = cs2BasePath;
     options.vpkIndex = base.vpkIndex;
@@ -346,15 +564,16 @@ Core::Result<MaterialConvertResultDTO> executeConversionInternal(
     options.regularMaterialsOnly = request.regularMaterialsOnly;
     options.allowExplicitSkyboxes = request.allowExplicitSkyboxes;
 
-    resolveLocalVmtInputs(request.sourceVmtPaths, options, context);
+    resolveLocalMaterialInputs(request.sourceMaterialPaths, options, context);
 
     const int totalItems = options.materialRelativePaths.size()
+        + options.legacyVmatInputs.size()
         + options.explicitSpriteVmtPaths.size()
         + options.skyboxNames.size();
     if (totalItems == 0) {
         return Core::Result<MaterialConvertResultDTO>::failure(
             Core::Error::ErrorCode::InvalidPath,
-            MaterialConvertService::tr("No valid source VMT files specified"));
+            MaterialConvertService::tr("No valid source VMT or legacy VMAT files specified"));
     }
 
     context.info(MaterialConvertService::tr("Starting material conversion for addon '%1' (%2 item(s))")
@@ -413,6 +632,7 @@ MaterialConvertService::~MaterialConvertService()
 {
     cancelCurrentConversion();
     cancelCurrentMapScan();
+    cancelCurrentSourceScan();
 }
 
 Async::TaskHandle MaterialConvertService::convertMaterialsAsync(
@@ -463,7 +683,7 @@ Async::TaskHandle MaterialConvertService::convertMaterialsAsync(
     try {
         const MaterialConvertRequest cleanedRequest = sanitizeRequest(request);
         const bool runSkyboxes = !cleanedRequest.regularMaterialsOnly || cleanedRequest.allowExplicitSkyboxes;
-        const int totalItems = cleanedRequest.sourceVmtPaths.size()
+        const int totalItems = cleanedRequest.sourceMaterialPaths.size()
             + cleanedRequest.materialRelativePaths.size()
             + (cleanedRequest.regularMaterialsOnly ? 0 : cleanedRequest.explicitSpriteVmtPaths.size())
             + (runSkyboxes ? cleanedRequest.skyboxNames.size() : 0);
@@ -472,8 +692,8 @@ Async::TaskHandle MaterialConvertService::convertMaterialsAsync(
         QString taskName;
         if (totalItems == 1) {
             QString singleItem;
-            if (!cleanedRequest.sourceVmtPaths.isEmpty()) {
-                singleItem = cleanedRequest.sourceVmtPaths.first();
+            if (!cleanedRequest.sourceMaterialPaths.isEmpty()) {
+                singleItem = cleanedRequest.sourceMaterialPaths.first();
             } else if (!cleanedRequest.materialRelativePaths.isEmpty()) {
                 singleItem = cleanedRequest.materialRelativePaths.first();
             } else if (!cleanedRequest.explicitSpriteVmtPaths.isEmpty()) {
@@ -572,6 +792,14 @@ void MaterialConvertService::cancelCurrentMapScan()
     }
 }
 
+void MaterialConvertService::cancelCurrentSourceScan()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_activeSourceScanHandle.isValid()) {
+        m_activeSourceScanHandle.cancel();
+    }
+}
+
 bool MaterialConvertService::isConverting() const noexcept
 {
     return m_isConverting.load(std::memory_order_acquire);
@@ -580,6 +808,11 @@ bool MaterialConvertService::isConverting() const noexcept
 bool MaterialConvertService::isScanningMap() const noexcept
 {
     return m_isScanningMap.load(std::memory_order_acquire);
+}
+
+bool MaterialConvertService::isScanningSources() const noexcept
+{
+    return m_isScanningSources.load(std::memory_order_acquire);
 }
 
 Async::TaskHandle MaterialConvertService::scanMapMaterialsAsync(
@@ -777,6 +1010,178 @@ Async::TaskHandle MaterialConvertService::scanMapMaterialsAsync(
             callback(Core::Result<MapMaterialScanResultDTO>::failure(
                 Core::Error::ErrorCode::Unknown,
                 tr("Failed to start map material scan due to an unknown exception")));
+        }
+        return Async::TaskHandle{};
+    }
+}
+
+Async::TaskHandle MaterialConvertService::scanMaterialSourcesAsync(
+    const MaterialSourceScanRequest& request,
+    SourceScanCallback callback)
+{
+    auto self = weak_from_this().lock();
+    if (!self) {
+        if (callback) {
+            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
+                Core::Error::ErrorCode::InvalidState,
+                tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations")));
+        }
+        return Async::TaskHandle{};
+    }
+
+    bool expected = false;
+    if (!m_isScanningSources.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        if (callback) {
+            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
+                Core::Error::ErrorCode::InvalidState,
+                tr("Another material source scan is already in progress")));
+        }
+        return Async::TaskHandle{};
+    }
+
+    QMetaObject::invokeMethod(
+        self.get(),
+        [self]() { emit self->isScanningSourcesChanged(true); },
+        Qt::QueuedConnection);
+
+    auto launchGuard = qScopeGuard([self]() {
+        if (self->m_isScanningSources.exchange(false, std::memory_order_acq_rel)) {
+            {
+                std::lock_guard<std::mutex> lock(self->m_mutex);
+                self->m_activeSourceScanHandle = Async::TaskHandle{};
+            }
+            QMetaObject::invokeMethod(
+                self.get(),
+                [self]() { emit self->isScanningSourcesChanged(false); },
+                Qt::QueuedConnection);
+        }
+    });
+
+    try {
+        const QStringList cleanedPaths = cleanLocalPathList(request.rawPaths);
+
+        auto worker = [cleanedPaths](
+                          const Async::SystemTaskLog& sysLog,
+                          Core::Async::CancellationToken token) -> Core::Result<MaterialSourceScanResultDTO> {
+            MaterialSourceScanResultDTO dto;
+            QSet<QString> seen;
+
+            auto considerFile = [&](const QString& absFilePath) -> bool {
+                if (token.isCancelled()) {
+                    return false;
+                }
+                const QString nativePath = QDir::toNativeSeparators(QDir::cleanPath(absFilePath));
+                const QString key = nativePath.toLower();
+                if (seen.contains(key)) {
+                    return true;
+                }
+
+                if (key.endsWith(QStringLiteral(".vmt"))) {
+                    seen.insert(key);
+                    dto.acceptedPaths.append(nativePath);
+                } else if (key.endsWith(QStringLiteral(".vmat"))) {
+                    seen.insert(key);
+                    if (isEligibleLegacyVmatFile(absFilePath)) {
+                        dto.acceptedPaths.append(nativePath);
+                    } else {
+                        dto.filteredVmatCount += 1;
+                    }
+                }
+                return true;
+            };
+
+            for (const QString& rawPath : cleanedPaths) {
+                if (token.isCancelled()) {
+                    return Core::Result<MaterialSourceScanResultDTO>::cancelled(
+                        tr("Material source scan was cancelled"));
+                }
+
+                const QFileInfo fi(rawPath);
+                if (!fi.exists()) {
+                    continue;
+                }
+
+                if (fi.isFile()) {
+                    if (!considerFile(fi.absoluteFilePath())) {
+                        return Core::Result<MaterialSourceScanResultDTO>::cancelled(
+                            tr("Material source scan was cancelled"));
+                    }
+                } else if (fi.isDir()) {
+                    QStringList dirMatches;
+                    QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
+                    while (it.hasNext()) {
+                        if (token.isCancelled()) {
+                            return Core::Result<MaterialSourceScanResultDTO>::cancelled(
+                                tr("Material source scan was cancelled"));
+                        }
+                        const QString candidate = it.next();
+                        if (candidate.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)
+                            || candidate.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
+                            dirMatches.append(candidate);
+                        }
+                    }
+                    dirMatches.sort(Qt::CaseInsensitive);
+                    for (const QString& candidate : dirMatches) {
+                        if (!considerFile(candidate)) {
+                            return Core::Result<MaterialSourceScanResultDTO>::cancelled(
+                                tr("Material source scan was cancelled"));
+                        }
+                    }
+                }
+            }
+
+            sysLog.info(QStringLiteral("Scanned material sources: %1 accepted, %2 VMAT(s) filtered")
+                            .arg(dto.acceptedPaths.size())
+                            .arg(dto.filteredVmatCount));
+
+            return Core::Result<MaterialSourceScanResultDTO>::success(std::move(dto));
+        };
+
+        auto completionCallback = [self, cb = std::move(callback)](
+                                      const Core::Result<MaterialSourceScanResultDTO>& result) {
+            if (self->m_isScanningSources.exchange(false, std::memory_order_acq_rel)) {
+                {
+                    std::lock_guard<std::mutex> lock(self->m_mutex);
+                    self->m_activeSourceScanHandle = Async::TaskHandle{};
+                }
+                QMetaObject::invokeMethod(
+                    self.get(),
+                    [self]() { emit self->isScanningSourcesChanged(false); },
+                    Qt::QueuedConnection);
+            }
+            if (cb) {
+                cb(result);
+            }
+        };
+
+        Async::TaskHandle handle = Async::AsyncTaskRunner::runSystemTask<MaterialSourceScanResultDTO>(
+            QStringLiteral("Scan Material Sources"),
+            self.get(),
+            std::move(worker),
+            std::move(completionCallback),
+            QThreadPool::globalInstance());
+
+        launchGuard.dismiss();
+
+        if (handle.isValid()) {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_isScanningSources.load(std::memory_order_acquire)) {
+                m_activeSourceScanHandle = handle;
+            }
+        }
+        return handle;
+    } catch (const std::exception& ex) {
+        if (callback) {
+            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
+                Core::Error::ErrorCode::OperationFailed,
+                tr("Failed to start material source scan: %1").arg(QString::fromUtf8(ex.what()))));
+        }
+        return Async::TaskHandle{};
+    } catch (...) {
+        if (callback) {
+            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
+                Core::Error::ErrorCode::Unknown,
+                tr("Failed to start material source scan due to an unknown exception")));
         }
         return Async::TaskHandle{};
     }

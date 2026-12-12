@@ -156,6 +156,20 @@ public:
         const Core::Async::CancellationToken& token = {});
 
     /**
+     * @brief Remaps an overly glossy source1import roughness map generated without
+     *        $envmaptint into a physically calibrated 8-bit linear roughness map
+     *        (Format_Grayscale8).
+     *
+     * Recovers M_est = (1 - R_old)^2 and applies:
+     *   R_new = clamp(1 - sqrt(M_est * 0.40), Rmin, Rmax)
+     * with non-metal [0.25, 0.95] and metal [0.18, 0.85].
+     */
+    static Core::Result<QImage> remapSource1ImportRoughness(
+        const QImage& sourceRoughness,
+        bool isMetallic = false,
+        const Core::Async::CancellationToken& token = {});
+
+    /**
      * @brief Synthesizes an 8-bit linear roughness map (Format_Grayscale8) from
      *        $phongexponenttexture G channel:
      *        e = 1.0 + 149.0 * g, R = clamp(sqrt(2.0 / (e + 2.0)), 0.15, 0.95).
@@ -230,6 +244,19 @@ public:
         const QImage& maskSource,
         TextureChannel maskChannel,
         const std::optional<std::array<float, 3>>& envmapTint = std::nullopt,
+        const Core::Async::CancellationToken& token = {});
+
+    /**
+     * @brief Synthesizes a conservative 8-bit linear metalness mask (Format_Grayscale8)
+     *        from an existing source1import roughness map for metallic $surfaceprop
+     *        materials.
+     *
+     * When @p sourceHasEnvmapTint is false, applies the default 0.40 tint calibration
+     * factor to the recovered specular mask; when true, uses (1 - R_old) directly.
+     */
+    static Core::Result<QImage> synthesizeMetalnessFromSource1ImportRoughness(
+        const QImage& sourceRoughness,
+        bool sourceHasEnvmapTint = false,
         const Core::Async::CancellationToken& token = {});
 
     // =========================================================================

@@ -170,44 +170,21 @@ Core::Result<VmtMaterial> parseInternal(
     const VmtIncludeResolver& includeResolver,
     QSet<QString>& visitedPaths,
     QStringList& activeChain,
+    int depth);
+
+Core::Result<VmtMaterial> parseShaderSection(
+    const Core::KeyValues::KeyValuesNode& shaderSection,
+    const QString& relativeVmtPath,
+    const VmtIncludeResolver& includeResolver,
+    QSet<QString>& visitedPaths,
+    QStringList& activeChain,
     int depth) {
-    Core::KeyValues::KeyValuesReader reader(utf8Content, Core::KeyValues::KeyValuesReadOptions::vmt());
-    Core::KeyValues::KeyValuesNode docRoot;
-    const auto readRes = reader.readDocument(docRoot);
-    if (!readRes.isSuccess()) {
-        QString details = readRes.details();
-        if (!relativeVmtPath.isEmpty()) {
-            details = details.isEmpty()
-                ? relativeVmtPath
-                : QStringLiteral("%1: %2").arg(relativeVmtPath, details);
-        }
-        return Core::Result<VmtMaterial>::failure(
-            readRes.errorCode(),
-            QCoreApplication::translate("VmtParser", "Failed to parse VMT KeyValues syntax"),
-            details);
-    }
-
-    const Core::KeyValues::KeyValuesNode* shaderSection = nullptr;
-    for (const auto& child : docRoot.children()) {
-        if (child.isSection()) {
-            shaderSection = &child;
-            break;
-        }
-    }
-
-    if (shaderSection == nullptr || shaderSection->name().trimmed().isEmpty()) {
-        return Core::Result<VmtMaterial>::failure(
-            Core::Error::ErrorCode::InvalidFile,
-            QCoreApplication::translate("VmtParser", "VMT content does not contain a root shader section"),
-            relativeVmtPath);
-    }
-
-    const QString rawShaderName = shaderSection->name().trimmed();
+    const QString rawShaderName = shaderSection.name().trimmed();
     const QString normalizedShaderName = VmtParser::normalizeShaderName(rawShaderName);
 
     if (normalizedShaderName == QLatin1String("patch") && includeResolver) {
         QString rawInclude;
-        for (const auto& child : shaderSection->children()) {
+        for (const auto& child : shaderSection.children()) {
             if (child.isProperty() && child.name().trimmed().toLower() == QLatin1String("include")) {
                 const QString candidate = child.value().trimmed();
                 if (!candidate.isEmpty()) {
@@ -323,7 +300,7 @@ Core::Result<VmtMaterial> parseInternal(
         material.relativePath = relativeVmtPath;
         material.patchIncludeChain.prepend(normalizedInclude);
 
-        for (const auto& child : shaderSection->children()) {
+        for (const auto& child : shaderSection.children()) {
             if (child.isProperty()) {
                 const QString key = child.name().trimmed().toLower();
                 if (!key.isEmpty() && key != QLatin1String("include")) {
@@ -368,7 +345,7 @@ Core::Result<VmtMaterial> parseInternal(
     }
 
     // Pass 1: preserve all top-level properties (including custom $var variables).
-    for (const auto& child : shaderSection->children()) {
+    for (const auto& child : shaderSection.children()) {
         if (!child.isProperty()) {
             continue;
         }
@@ -379,7 +356,7 @@ Core::Result<VmtMaterial> parseInternal(
     }
 
     // Pass 2: arbitrate subblocks (merge DX9+, skip legacy DX6/7/8, extract ordered Proxies).
-    for (const auto& child : shaderSection->children()) {
+    for (const auto& child : shaderSection.children()) {
         if (!child.isSection()) {
             continue;
         }
@@ -397,6 +374,139 @@ Core::Result<VmtMaterial> parseInternal(
     }
 
     return Core::Result<VmtMaterial>::success(std::move(material));
+}
+
+Core::Result<VmtMaterial> parseInternal(
+    const QByteArray& utf8Content,
+    const QString& relativeVmtPath,
+    const VmtIncludeResolver& includeResolver,
+    QSet<QString>& visitedPaths,
+    QStringList& activeChain,
+    int depth) {
+    Core::KeyValues::KeyValuesReader reader(utf8Content, Core::KeyValues::KeyValuesReadOptions::vmt());
+    Core::KeyValues::KeyValuesNode docRoot;
+    const auto readRes = reader.readDocument(docRoot);
+    if (!readRes.isSuccess()) {
+        QString details = readRes.details();
+        if (!relativeVmtPath.isEmpty()) {
+            details = details.isEmpty()
+                ? relativeVmtPath
+                : QStringLiteral("%1: %2").arg(relativeVmtPath, details);
+        }
+        return Core::Result<VmtMaterial>::failure(
+            readRes.errorCode(),
+            QCoreApplication::translate("VmtParser", "Failed to parse VMT KeyValues syntax"),
+            details);
+    }
+
+    const Core::KeyValues::KeyValuesNode* shaderSection = nullptr;
+    for (const auto& child : docRoot.children()) {
+        if (child.isSection()) {
+            shaderSection = &child;
+            break;
+        }
+    }
+
+    if (shaderSection == nullptr || shaderSection->name().trimmed().isEmpty()) {
+        return Core::Result<VmtMaterial>::failure(
+            Core::Error::ErrorCode::InvalidFile,
+            QCoreApplication::translate("VmtParser", "VMT content does not contain a root shader section"),
+            relativeVmtPath);
+    }
+
+    return parseShaderSection(
+        *shaderSection,
+        relativeVmtPath,
+        includeResolver,
+        visitedPaths,
+        activeChain,
+        depth);
+}
+
+bool looksLikeKv3Header(const QByteArray& utf8Content) noexcept {
+    qsizetype i = 0;
+    const qsizetype n = utf8Content.size();
+    if (n >= 3
+        && static_cast<unsigned char>(utf8Content.at(0)) == 0xEF
+        && static_cast<unsigned char>(utf8Content.at(1)) == 0xBB
+        && static_cast<unsigned char>(utf8Content.at(2)) == 0xBF) {
+        i = 3;
+    }
+    while (i < n) {
+        const char c = utf8Content.at(i);
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            ++i;
+            continue;
+        }
+        break;
+    }
+    constexpr char kPrefix[] = "<!-- kv3";
+    constexpr qsizetype kPrefixLen = 8;
+    if (n - i < kPrefixLen) {
+        return false;
+    }
+    for (qsizetype k = 0; k < kPrefixLen; ++k) {
+        char c = utf8Content.at(i + k);
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (c != kPrefix[k]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isVmatTexturePropertyKey(const QString& lowerKey) noexcept {
+    return lowerKey.startsWith(QLatin1String("texture"))
+        || lowerKey == QLatin1String("glasstintcolor")
+        || lowerKey == QLatin1String("glassmasktranslucency")
+        || lowerKey == QLatin1String("skytexture");
+}
+
+struct ExtractedVmatSections {
+    const Core::KeyValues::KeyValuesNode* layer0Section = nullptr;
+    const Core::KeyValues::KeyValuesNode* legacyImportShader = nullptr;
+    QString sourceShader;
+};
+
+ExtractedVmatSections extractVmatSections(const Core::KeyValues::KeyValuesNode& docRoot) {
+    ExtractedVmatSections out;
+    const Core::KeyValues::KeyValuesNode* legacyImportBlock = nullptr;
+
+    for (const auto& child : docRoot.children()) {
+        if (!child.isSection()) {
+            continue;
+        }
+        const QString nameLower = child.name().trimmed().toLower();
+        if (out.layer0Section == nullptr && nameLower == QLatin1String("layer0")) {
+            out.layer0Section = &child;
+            for (const auto& l0Child : child.children()) {
+                if (l0Child.isProperty()
+                    && l0Child.name().trimmed().toLower() == QLatin1String("shader")
+                    && out.sourceShader.isEmpty()) {
+                    out.sourceShader = l0Child.value().trimmed().toLower();
+                } else if (l0Child.isSection()
+                    && legacyImportBlock == nullptr
+                    && l0Child.name().trimmed().toLower() == QLatin1String("legacy_import")) {
+                    legacyImportBlock = &l0Child;
+                }
+            }
+        } else if (legacyImportBlock == nullptr && nameLower == QLatin1String("legacy_import")) {
+            legacyImportBlock = &child;
+        }
+    }
+
+    if (legacyImportBlock != nullptr) {
+        for (const auto& child : legacyImportBlock->children()) {
+            if (child.isSection() && !child.name().trimmed().isEmpty()) {
+                out.legacyImportShader = &child;
+                break;
+            }
+        }
+    }
+
+    return out;
 }
 
 } // namespace
@@ -530,6 +640,99 @@ Core::Result<VmtMaterial> VmtParser::parseString(
     const QString& relativeVmtPath,
     const VmtIncludeResolver& includeResolver) {
     return parse(content.toUtf8(), relativeVmtPath, includeResolver);
+}
+
+VmatLegacyInspectResult VmtParser::inspectLegacyVmat(const QByteArray& utf8Content) {
+    VmatLegacyInspectResult result;
+    if (utf8Content.isEmpty() || looksLikeKv3Header(utf8Content)) {
+        return result;
+    }
+
+    Core::KeyValues::KeyValuesReader reader(utf8Content, Core::KeyValues::KeyValuesReadOptions::vmt());
+    Core::KeyValues::KeyValuesNode docRoot;
+    if (!reader.readDocument(docRoot).isSuccess()) {
+        return result;
+    }
+
+    const ExtractedVmatSections extracted = extractVmatSections(docRoot);
+    if (extracted.legacyImportShader == nullptr) {
+        return result;
+    }
+
+    result.hasLegacyImport = true;
+    result.normalizedShaderName = normalizeShaderName(extracted.legacyImportShader->name());
+    result.sourceShader = extracted.sourceShader;
+    return result;
+}
+
+Core::Result<VmatLegacyDocument> VmtParser::parseLegacyVmat(
+    const QByteArray& utf8Content,
+    const QString& relativePath,
+    const VmtIncludeResolver& includeResolver) {
+    if (looksLikeKv3Header(utf8Content)) {
+        return Core::Result<VmatLegacyDocument>::failure(
+            Core::Error::ErrorCode::InvalidFile,
+            QCoreApplication::translate("VmtParser", "VMAT file uses KV3 format and does not contain a legacy_import block"),
+            relativePath);
+    }
+
+    Core::KeyValues::KeyValuesReader reader(utf8Content, Core::KeyValues::KeyValuesReadOptions::vmt());
+    Core::KeyValues::KeyValuesNode docRoot;
+    const auto readRes = reader.readDocument(docRoot);
+    if (!readRes.isSuccess()) {
+        QString details = readRes.details();
+        if (!relativePath.isEmpty()) {
+            details = details.isEmpty()
+                ? relativePath
+                : QStringLiteral("%1: %2").arg(relativePath, details);
+        }
+        return Core::Result<VmatLegacyDocument>::failure(
+            readRes.errorCode(),
+            QCoreApplication::translate("VmtParser", "Failed to parse VMAT KeyValues syntax"),
+            details);
+    }
+
+    const ExtractedVmatSections extracted = extractVmatSections(docRoot);
+    if (extracted.legacyImportShader == nullptr) {
+        return Core::Result<VmatLegacyDocument>::failure(
+            Core::Error::ErrorCode::InvalidFile,
+            QCoreApplication::translate("VmtParser", "VMAT file does not contain a valid legacy_import block"),
+            relativePath);
+    }
+
+    QSet<QString> visitedPaths;
+    QStringList activeChain;
+    auto vmtRes = parseShaderSection(
+        *extracted.legacyImportShader,
+        relativePath,
+        includeResolver,
+        visitedPaths,
+        activeChain,
+        0);
+    if (vmtRes.isCancelled()) {
+        return Core::Result<VmatLegacyDocument>::cancelled(vmtRes.message());
+    }
+    if (vmtRes.isFailure()) {
+        return Core::Result<VmatLegacyDocument>::failure(vmtRes.error(), vmtRes.message());
+    }
+
+    VmatLegacyDocument doc;
+    doc.vmt = std::move(vmtRes.value());
+    doc.sourceShader = extracted.sourceShader;
+
+    if (extracted.layer0Section != nullptr) {
+        for (const auto& child : extracted.layer0Section->children()) {
+            if (!child.isProperty()) {
+                continue;
+            }
+            const QString keyLower = child.name().trimmed().toLower();
+            if (isVmatTexturePropertyKey(keyLower)) {
+                doc.layer0Textures.insert(keyLower, child.value().trimmed());
+            }
+        }
+    }
+
+    return Core::Result<VmatLegacyDocument>::success(std::move(doc));
 }
 
 QString VmtParser::normalizeShaderName(const QString& rawShaderName) {

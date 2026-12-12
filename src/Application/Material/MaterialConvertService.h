@@ -40,6 +40,7 @@ class MaterialConvertService
 public:
     using ConvertCallback = std::function<void(const Core::Result<MaterialConvertResultDTO>&)>;
     using MapScanCallback = std::function<void(const Core::Result<MapMaterialScanResultDTO>&)>;
+    using SourceScanCallback = std::function<void(const Core::Result<MaterialSourceScanResultDTO>&)>;
 
     /**
      * @brief Factory method: creates a new MaterialConvertService managed by std::shared_ptr.
@@ -75,6 +76,14 @@ public:
         MapScanCallback callback);
 
     /**
+     * @brief Asynchronously expands and pre-filters local .vmt and legacy_import .vmat sources.
+     * Runs as a system background task (invisible to workflow task tree).
+     */
+    [[nodiscard]] Async::TaskHandle scanMaterialSourcesAsync(
+        const MaterialSourceScanRequest& request,
+        SourceScanCallback callback);
+
+    /**
      * @brief Requests cancellation of the currently active conversion operation.
      */
     void cancelCurrentConversion();
@@ -83,6 +92,11 @@ public:
      * @brief Requests cancellation of the currently active map material scan operation.
      */
     void cancelCurrentMapScan();
+
+    /**
+     * @brief Requests cancellation of the currently active local material source scan operation.
+     */
+    void cancelCurrentSourceScan();
 
     /**
      * @brief Returns true if a material conversion operation is currently in progress.
@@ -95,6 +109,11 @@ public:
     bool isScanningMap() const noexcept;
 
     /**
+     * @brief Returns true if a local material source scan operation is currently in progress.
+     */
+    bool isScanningSources() const noexcept;
+
+    /**
      * @brief Access or replace the common prerequisite service.
      */
     std::shared_ptr<Common::ImportPrerequisiteService> prerequisiteService() const;
@@ -103,14 +122,17 @@ public:
 signals:
     void isConvertingChanged(bool converting);
     void isScanningMapChanged(bool scanning);
+    void isScanningSourcesChanged(bool scanning);
 
 private:
     std::shared_ptr<Common::ImportPrerequisiteService> m_prerequisiteService;
     mutable std::mutex m_mutex;
     Async::TaskHandle m_activeTaskHandle;
     Async::TaskHandle m_activeScanHandle;
+    Async::TaskHandle m_activeSourceScanHandle;
     std::atomic<bool> m_isConverting{false};
     std::atomic<bool> m_isScanningMap{false};
+    std::atomic<bool> m_isScanningSources{false};
 };
 
 } // namespace Application::Material

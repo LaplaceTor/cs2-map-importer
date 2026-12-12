@@ -506,6 +506,52 @@ Core::Result<QImage> MaterialTextureSynthesizer::synthesizeRoughnessFromSpecMask
     return Core::Result<QImage>::success(std::move(out));
 }
 
+Core::Result<QImage> MaterialTextureSynthesizer::remapSource1ImportRoughness(
+    const QImage& sourceRoughness,
+    bool isMetallic,
+    const Core::Async::CancellationToken& token)
+{
+    if (token.isCancelled()) {
+        return Core::Result<QImage>::cancelled();
+    }
+
+    auto rgbaResult = toRgba8888OrError(sourceRoughness);
+    if (rgbaResult.isFailure()) {
+        return rgbaResult;
+    }
+    const QImage& rgba = rgbaResult.value();
+
+    const int width = rgba.width();
+    const int height = rgba.height();
+    QImage out(width, height, QImage::Format_Grayscale8);
+    if (out.isNull()) {
+        return Core::Result<QImage>::failure(
+            Core::Error::ErrorCode::OperationFailed,
+            QCoreApplication::translate("MaterialTextureSynthesizer", "failed to allocate remapped roughness output image"));
+    }
+
+    const float tintFactor = resolveEnvmapTintFactor(std::nullopt);
+    const float tintSqrt = std::sqrt(tintFactor);
+    const float rMin = isMetallic ? 0.18f : 0.25f;
+    const float rMax = isMetallic ? 0.85f : 0.95f;
+
+    for (int y = 0; y < height; ++y) {
+        if ((y & kCancelCheckRowMask) == 0 && token.isCancelled()) {
+            return Core::Result<QImage>::cancelled();
+        }
+        const unsigned char* srcRow = rgba.constScanLine(y);
+        unsigned char* dstRow = out.scanLine(y);
+        for (int x = 0; x < width; ++x) {
+            const float rOld = std::clamp(extractChannelValue(srcRow + x * 4, TextureChannel::Luminance), 0.0f, 1.0f);
+            const float smoothnessOld = 1.0f - rOld;
+            const float roughness = std::clamp(1.0f - smoothnessOld * tintSqrt, rMin, rMax);
+            dstRow[x] = quantizeLinear(roughness);
+        }
+    }
+
+    return Core::Result<QImage>::success(std::move(out));
+}
+
 Core::Result<QImage> MaterialTextureSynthesizer::synthesizeRoughnessFromPhongExponentTexture(
     const QImage& phongExponentTexture,
     const Core::Async::CancellationToken& token)
@@ -855,6 +901,50 @@ Core::Result<QImage> MaterialTextureSynthesizer::synthesizeMetalnessFromSpecMask
         for (int x = 0; x < width; ++x) {
             const float m = extractChannelValue(srcRow + x * 4, maskChannel);
             const float metalness = std::clamp(std::sqrt(std::max(0.0f, m * tintFactor)), 0.0f, 0.90f);
+            dstRow[x] = quantizeLinear(metalness);
+        }
+    }
+
+    return Core::Result<QImage>::success(std::move(out));
+}
+
+Core::Result<QImage> MaterialTextureSynthesizer::synthesizeMetalnessFromSource1ImportRoughness(
+    const QImage& sourceRoughness,
+    bool sourceHasEnvmapTint,
+    const Core::Async::CancellationToken& token)
+{
+    if (token.isCancelled()) {
+        return Core::Result<QImage>::cancelled();
+    }
+
+    auto rgbaResult = toRgba8888OrError(sourceRoughness);
+    if (rgbaResult.isFailure()) {
+        return rgbaResult;
+    }
+    const QImage& rgba = rgbaResult.value();
+
+    const int width = rgba.width();
+    const int height = rgba.height();
+    QImage out(width, height, QImage::Format_Grayscale8);
+    if (out.isNull()) {
+        return Core::Result<QImage>::failure(
+            Core::Error::ErrorCode::OperationFailed,
+            QCoreApplication::translate("MaterialTextureSynthesizer", "failed to allocate metalness output image"));
+    }
+
+    const float scale = sourceHasEnvmapTint
+        ? 1.0f
+        : std::sqrt(resolveEnvmapTintFactor(std::nullopt));
+
+    for (int y = 0; y < height; ++y) {
+        if ((y & kCancelCheckRowMask) == 0 && token.isCancelled()) {
+            return Core::Result<QImage>::cancelled();
+        }
+        const unsigned char* srcRow = rgba.constScanLine(y);
+        unsigned char* dstRow = out.scanLine(y);
+        for (int x = 0; x < width; ++x) {
+            const float rOld = std::clamp(extractChannelValue(srcRow + x * 4, TextureChannel::Luminance), 0.0f, 1.0f);
+            const float metalness = std::clamp((1.0f - rOld) * scale, 0.0f, 0.90f);
             dstRow[x] = quantizeLinear(metalness);
         }
     }

@@ -56,38 +56,56 @@ Core::Result<ValidatedBaseImport> ImportPrerequisiteService::prepare(
     const BaseImportRequest& request,
     const Workflow::Common::ImportContext& context) const
 {
+    return prepare(request, context, /*requireSource1=*/true);
+}
+
+Core::Result<ValidatedBaseImport> ImportPrerequisiteService::prepare(
+    const BaseImportRequest& request,
+    const Workflow::Common::ImportContext& context,
+    bool requireSource1) const
+{
     // Step 1: Cancellation check
     if (context.isCancelled()) {
         return Core::Result<ValidatedBaseImport>::cancelled(
             QCoreApplication::translate("ImportPrerequisiteService", "Import cancelled before start"));
     }
 
-    // Step 2: Validate Source 1 directory
-    const QString trimmedS1Dir = Environment::GameEnvironmentService::cleanPath(request.source1GameDir);
-    if (trimmedS1Dir.isEmpty()) {
-        return Core::Result<ValidatedBaseImport>::failure(
-            Core::Error::ErrorCode::InvalidPath,
-            QCoreApplication::translate("ImportPrerequisiteService", "Source 1 game directory cannot be empty"));
-    }
-    if (!QDir(trimmedS1Dir).exists()) {
-        return Core::Result<ValidatedBaseImport>::failure(
-            Core::Error::ErrorCode::FileNotFound,
-            QCoreApplication::translate("ImportPrerequisiteService", "Source 1 game directory does not exist"),
-            trimmedS1Dir);
+    // Step 2: Validate Source 1 directory (optional when requireSource1 == false)
+    QString trimmedS1Dir = Environment::GameEnvironmentService::cleanPath(request.source1GameDir);
+    QString resolvedS1GameInfoDir;
+    bool hasValidSource1 = false;
+
+    if (requireSource1) {
+        if (trimmedS1Dir.isEmpty()) {
+            return Core::Result<ValidatedBaseImport>::failure(
+                Core::Error::ErrorCode::InvalidPath,
+                QCoreApplication::translate("ImportPrerequisiteService", "Source 1 game directory cannot be empty"));
+        }
+        if (!QDir(trimmedS1Dir).exists()) {
+            return Core::Result<ValidatedBaseImport>::failure(
+                Core::Error::ErrorCode::FileNotFound,
+                QCoreApplication::translate("ImportPrerequisiteService", "Source 1 game directory does not exist"),
+                trimmedS1Dir);
+        }
+        hasValidSource1 = true;
+    } else if (!trimmedS1Dir.isEmpty() && QDir(trimmedS1Dir).exists()) {
+        hasValidSource1 = true;
+    } else {
+        trimmedS1Dir.clear();
     }
 
-    // Resolve Source 1 gameinfo directory
-    QString resolvedS1GameInfoDir;
-    const QString trimmedReqGiDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
-    if (!trimmedReqGiDir.isEmpty() && QDir(trimmedReqGiDir).exists()) {
-        resolvedS1GameInfoDir = trimmedReqGiDir;
-    } else {
-        const Core::Path::FilesystemPath s1Path(trimmedS1Dir);
-        auto inspectRes = Domain::Game::GameInstallationResolver::inspectGameInfo(s1Path);
-        if (inspectRes.isSuccess() && inspectRes.value().modDirectory().isValid() && inspectRes.value().modDirectory().exists()) {
-            resolvedS1GameInfoDir = inspectRes.value().modDirectory().toString();
+    if (hasValidSource1) {
+        const QString trimmedReqGiDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
+        if (!trimmedReqGiDir.isEmpty() && QDir(trimmedReqGiDir).exists()) {
+            resolvedS1GameInfoDir = trimmedReqGiDir;
         } else {
-            resolvedS1GameInfoDir = trimmedS1Dir;
+            const Core::Path::FilesystemPath s1Path(trimmedS1Dir);
+            auto inspectRes = Domain::Game::GameInstallationResolver::inspectGameInfo(s1Path);
+            if (inspectRes.isSuccess() && inspectRes.value().modDirectory().isValid() && inspectRes.value().modDirectory().exists()) {
+                resolvedS1GameInfoDir = inspectRes.value().modDirectory().toString();
+            } else {
+                resolvedS1GameInfoDir = trimmedS1Dir;
+            }
         }
     }
 
@@ -158,27 +176,29 @@ Core::Result<ValidatedBaseImport> ImportPrerequisiteService::prepare(
                                 .arg(cs2IndexRes.message()));
         }
 
-        // 2. Ensure Source 1 Index
-        QString s1GameId = request.gameId.trimmed();
-        if (s1GameId.isEmpty()) {
-            s1GameId = vpkService->activeSource1GameId();
-        }
-        if (s1GameId.isEmpty()) {
-            s1GameId = QStringLiteral("custom");
-        }
-
-        auto s1IndexRes = vpkService->ensureSource1IndexFromGameInfoSync(
-            s1GameId, Core::Path::FilesystemPath(resolvedS1GameInfoDir), context.token());
-        if (s1IndexRes.isSuccess()) {
-            const auto& indexResult = s1IndexRes.value();
-            vpkIndex = indexResult.index;
-            if (indexResult.hasPersistenceError()) {
-                context.warning(QCoreApplication::translate("ImportPrerequisiteService", "Source 1 VPK index built in memory, but disk persistence failed: %1")
-                                    .arg(indexResult.persistenceError.message()));
+        // 2. Ensure Source 1 Index (only when Source 1 is required)
+        if (requireSource1 && hasValidSource1) {
+            QString s1GameId = request.gameId.trimmed();
+            if (s1GameId.isEmpty()) {
+                s1GameId = vpkService->activeSource1GameId();
             }
-        } else {
-            context.warning(QCoreApplication::translate("ImportPrerequisiteService", "Could not load Source 1 VPK index: %1")
-                                .arg(s1IndexRes.message()));
+            if (s1GameId.isEmpty()) {
+                s1GameId = QStringLiteral("custom");
+            }
+
+            auto s1IndexRes = vpkService->ensureSource1IndexFromGameInfoSync(
+                s1GameId, Core::Path::FilesystemPath(resolvedS1GameInfoDir), context.token());
+            if (s1IndexRes.isSuccess()) {
+                const auto& indexResult = s1IndexRes.value();
+                vpkIndex = indexResult.index;
+                if (indexResult.hasPersistenceError()) {
+                    context.warning(QCoreApplication::translate("ImportPrerequisiteService", "Source 1 VPK index built in memory, but disk persistence failed: %1")
+                                        .arg(indexResult.persistenceError.message()));
+                }
+            } else {
+                context.warning(QCoreApplication::translate("ImportPrerequisiteService", "Could not load Source 1 VPK index: %1")
+                                    .arg(s1IndexRes.message()));
+            }
         }
     }
 
