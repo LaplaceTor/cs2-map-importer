@@ -16,6 +16,9 @@ qt_add_library(cs2importer_workflow STATIC
     Material/MaterialConvertOptions.h
     Material/MaterialConvertWorkflow.h
     Material/MaterialConvertWorkflow.cpp
+    Model/ModelImportOptions.h
+    Model/ModelImportWorkflow.h
+    Model/ModelImportWorkflow.cpp
     Soundscape/SoundscapeConvertOptions.h
     Soundscape/SoundscapeConvertWorkflow.h
     Soundscape/SoundscapeConvertWorkflow.cpp

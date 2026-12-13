@@ -62,6 +62,7 @@ enum class MaterialUsage : int {
 struct MaterialTranslatePolicy {
     DetailHandlingMode detailMode = DetailHandlingMode::PreserveViaComplex;
     bool emitLegacyImportMetadata = false;
+    bool forceSecondaryUv = false;
 };
 
 /**

@@ -140,6 +140,35 @@ QString normalizeSkyboxName(const QString& rawValue)
     return norm;
 }
 
+QString normalizeModelRelativePath(const QString& rawValue)
+{
+    QString trimmed = rawValue.trimmed();
+    if (trimmed.isEmpty() || trimmed.startsWith(u'*') || isPureInteger(trimmed)) {
+        return {};
+    }
+
+    trimmed.replace(u'\\', u'/');
+    while (trimmed.startsWith(u'/')) {
+        trimmed.remove(0, 1);
+    }
+    while (trimmed.contains(QStringLiteral("//"))) {
+        trimmed.replace(QStringLiteral("//"), QStringLiteral("/"));
+    }
+
+    QString lower = trimmed.toLower();
+    if (lower.isEmpty() || hasUnsafePathToken(lower) || !lower.endsWith(QStringLiteral(".mdl"))) {
+        return {};
+    }
+
+    if (!lower.startsWith(QStringLiteral("models/"))) {
+        lower.prepend(QStringLiteral("models/"));
+    }
+    if (lower == QStringLiteral("models/.mdl") || lower.endsWith(QStringLiteral("/.mdl"))) {
+        return {};
+    }
+    return lower;
+}
+
 bool isSkippedMaterialEntityClass(QStringView lowerClassName) noexcept
 {
     if (lowerClassName.startsWith(QStringLiteral("func_tank"))) {
@@ -272,6 +301,37 @@ private:
     MapMaterialScanResult& m_result;
     QSet<QString> m_seenMaterials;
     QSet<QString> m_seenSkyboxes;
+    QSet<QString> m_seenWarnings;
+};
+
+class ModelCollector {
+public:
+    explicit ModelCollector(MapModelScanResult& result)
+        : m_result(result)
+    {
+    }
+
+    void addModel(const QString& rawValue)
+    {
+        const QString normalized = normalizeModelRelativePath(rawValue);
+        if (normalized.isEmpty() || m_seenModels.contains(normalized)) {
+            return;
+        }
+        m_seenModels.insert(normalized);
+        m_result.modelRelativePaths.append(normalized);
+    }
+
+    void addWarning(const QString& warning)
+    {
+        if (!warning.isEmpty() && !m_seenWarnings.contains(warning)) {
+            m_seenWarnings.insert(warning);
+            m_result.warnings.append(warning);
+        }
+    }
+
+private:
+    MapModelScanResult& m_result;
+    QSet<QString> m_seenModels;
     QSet<QString> m_seenWarnings;
 };
 
@@ -562,6 +622,180 @@ Core::Result<void> scanVmfRecursive(
     return Core::Result<void>::success();
 }
 
+Core::Result<void> scanVmfModelsRecursive(
+    const Core::Path::FilesystemPath& vmfPath,
+    const MapModelScanOptions& options,
+    int depth,
+    QSet<QString>& activeStack,
+    QSet<QString>& scannedFiles,
+    ModelCollector& collector,
+    MapModelScanResult& result)
+{
+    if (options.token.isCancelled()) {
+        return Core::Result<void>::cancelled(
+            QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+    }
+
+    const QString fileKey = canonicalLookupKey(vmfPath);
+    if (activeStack.contains(fileKey)) {
+        collector.addWarning(QCoreApplication::translate(
+            "MapAssetScanner",
+            "Skipping cyclic func_instance reference: %1").arg(vmfPath.toString()));
+        return Core::Result<void>::success();
+    }
+    if (scannedFiles.contains(fileKey)) {
+        return Core::Result<void>::success();
+    }
+
+    QFile file(vmfPath.toString());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return Core::Result<void>::failure(
+            Core::Error::ErrorCode::ReadFailed,
+            QCoreApplication::translate("MapAssetScanner", "Failed to open VMF file: %1").arg(vmfPath.toString()),
+            file.errorString());
+    }
+
+    activeStack.insert(fileKey);
+    scannedFiles.insert(fileKey);
+
+    QStringList pendingInstances;
+    {
+        Core::KeyValues::KeyValuesReader reader(&file, Core::KeyValues::KeyValuesReadOptions::vmf());
+        std::vector<VmfSectionKind> sectionStack;
+        sectionStack.push_back(VmfSectionKind::Root);
+
+        QString currentEntityClass;
+        QString currentInstanceFile;
+        int eventCounter = 0;
+
+        while (true) {
+            if ((++eventCounter & 0x3FF) == 0 && options.token.isCancelled()) {
+                activeStack.remove(fileKey);
+                return Core::Result<void>::cancelled(
+                    QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+            }
+
+            auto evRes = reader.readNext();
+            if (evRes.isFailure()) {
+                activeStack.remove(fileKey);
+                return Core::Result<void>::failure(
+                    evRes.error(),
+                    QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
+                        .arg(vmfPath.toString(), evRes.message()));
+            }
+
+            const auto ev = evRes.value();
+            if (ev == Core::KeyValues::KeyValuesEventType::EndOfDocument) {
+                break;
+            }
+
+            if (ev == Core::KeyValues::KeyValuesEventType::BeginSection) {
+                const VmfSectionKind parentKind = sectionStack.back();
+                const QString lowerSec = reader.name().trimmed().toLower();
+
+                if (parentKind == VmfSectionKind::Root && lowerSec == QStringLiteral("entity")) {
+                    sectionStack.push_back(VmfSectionKind::Entity);
+                    currentEntityClass.clear();
+                    currentInstanceFile.clear();
+                } else {
+                    auto skipRes = reader.skipCurrentSection();
+                    if (skipRes.isFailure()) {
+                        activeStack.remove(fileKey);
+                        return Core::Result<void>::failure(
+                            skipRes.error(),
+                            QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
+                                .arg(vmfPath.toString(), skipRes.message()));
+                    }
+                }
+            } else if (ev == Core::KeyValues::KeyValuesEventType::EndSection) {
+                if (sectionStack.size() > 1) {
+                    const VmfSectionKind ended = sectionStack.back();
+                    sectionStack.pop_back();
+                    if (ended == VmfSectionKind::Entity) {
+                        if (currentEntityClass.compare(QStringLiteral("func_instance"), Qt::CaseInsensitive) == 0
+                            && !currentInstanceFile.isEmpty()) {
+                            pendingInstances.append(currentInstanceFile);
+                        }
+                        currentEntityClass.clear();
+                        currentInstanceFile.clear();
+                    }
+                }
+            } else if (ev == Core::KeyValues::KeyValuesEventType::Property) {
+                if (sectionStack.back() == VmfSectionKind::Entity) {
+                    if (reader.name().compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
+                        currentEntityClass = reader.value().trimmed();
+                    } else if (reader.name().compare(QStringLiteral("model"), Qt::CaseInsensitive) == 0) {
+                        collector.addModel(reader.value());
+                    } else if (reader.name().compare(QStringLiteral("file"), Qt::CaseInsensitive) == 0) {
+                        const QString instFile = reader.value().trimmed();
+                        if (!instFile.isEmpty()) {
+                            currentInstanceFile = instFile;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    file.close();
+
+    // Recursively scan func_instance sub-VMFs after releasing the current file handle.
+    for (const QString& rawInstanceFile : pendingInstances) {
+        if (options.token.isCancelled()) {
+            activeStack.remove(fileKey);
+            return Core::Result<void>::cancelled(
+                QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+        }
+
+        if (depth >= options.maxInstanceDepth) {
+            collector.addWarning(QCoreApplication::translate(
+                "MapAssetScanner",
+                "Reached maximum func_instance recursion depth (%1) at '%2'")
+                .arg(options.maxInstanceDepth)
+                .arg(rawInstanceFile));
+            continue;
+        }
+
+        const auto resolvedOpt = resolveInstanceVmfPath(rawInstanceFile, vmfPath, options.instanceSearchDirs);
+        if (!resolvedOpt.has_value()) {
+            collector.addWarning(QCoreApplication::translate(
+                "MapAssetScanner",
+                "Could not locate func_instance VMF '%1' referenced by '%2'")
+                .arg(rawInstanceFile, vmfPath.fileName()));
+            continue;
+        }
+
+        const QString instKey = canonicalLookupKey(*resolvedOpt);
+        const bool alreadyScanned = scannedFiles.contains(instKey);
+        const bool isCyclic = activeStack.contains(instKey);
+
+        auto subRes = scanVmfModelsRecursive(
+            *resolvedOpt,
+            options,
+            depth + 1,
+            activeStack,
+            scannedFiles,
+            collector,
+            result);
+        if (subRes.isCancelled()) {
+            activeStack.remove(fileKey);
+            return subRes;
+        }
+        if (subRes.isFailure()) {
+            collector.addWarning(QCoreApplication::translate(
+                "MapAssetScanner",
+                "Failed to scan func_instance VMF '%1': %2")
+                .arg(resolvedOpt->toString(), subRes.message()));
+            continue;
+        }
+        if (!alreadyScanned && !isCyclic) {
+            result.instancesScanned += 1;
+        }
+    }
+
+    activeStack.remove(fileKey);
+    return Core::Result<void>::success();
+}
+
 } // namespace
 
 Core::Result<MapMaterialScanResult> MapAssetScanner::scanMaterials(
@@ -713,6 +947,142 @@ Core::Result<MapMaterialScanResult> MapAssetScanner::scanBspMaterials(
         }
 
         return Core::Result<MapMaterialScanResult>::success(std::move(result));
+    }, guardCtx);
+}
+
+Core::Result<MapModelScanResult> MapAssetScanner::scanModels(
+    const Core::Path::FilesystemPath& mapPath,
+    const MapModelScanOptions& options)
+{
+    if (options.token.isCancelled()) {
+        return Core::Result<MapModelScanResult>::cancelled(
+            QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+    }
+    if (mapPath.isEmpty() || !mapPath.exists() || !mapPath.isFile()) {
+        return Core::Result<MapModelScanResult>::failure(
+            Core::Error::ErrorCode::FileNotFound,
+            QCoreApplication::translate("MapAssetScanner", "Map file does not exist: %1").arg(mapPath.toString()),
+            mapPath.toString());
+    }
+
+    const QString ext = mapPath.extension().toLower();
+    if (ext == QStringLiteral(".vmf") || ext == QStringLiteral("vmf")) {
+        return scanVmfModels(mapPath, options);
+    }
+    if (ext == QStringLiteral(".bsp") || ext == QStringLiteral("bsp")) {
+        return scanBspModels(mapPath, options);
+    }
+
+    return Core::Result<MapModelScanResult>::failure(
+        Core::Error::ErrorCode::InvalidArgument,
+        QCoreApplication::translate("MapAssetScanner", "Unsupported map file format (expected .vmf or .bsp): %1")
+            .arg(mapPath.fileName()),
+        mapPath.toString());
+}
+
+Core::Result<MapModelScanResult> MapAssetScanner::scanVmfModels(
+    const Core::Path::FilesystemPath& vmfPath,
+    const MapModelScanOptions& options)
+{
+    if (options.token.isCancelled()) {
+        return Core::Result<MapModelScanResult>::cancelled(
+            QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+    }
+    if (vmfPath.isEmpty() || !vmfPath.exists() || !vmfPath.isFile()) {
+        return Core::Result<MapModelScanResult>::failure(
+            Core::Error::ErrorCode::FileNotFound,
+            QCoreApplication::translate("MapAssetScanner", "VMF file does not exist: %1").arg(vmfPath.toString()),
+            vmfPath.toString());
+    }
+
+    MapModelScanResult result;
+    result.isBsp = false;
+    ModelCollector collector(result);
+    QSet<QString> activeStack;
+    QSet<QString> scannedFiles;
+
+    auto res = scanVmfModelsRecursive(vmfPath, options, 0, activeStack, scannedFiles, collector, result);
+    if (res.isCancelled()) {
+        return Core::Result<MapModelScanResult>::cancelled(res.message());
+    }
+    if (res.isFailure()) {
+        return Core::Result<MapModelScanResult>::failure(res.error(), res.message());
+    }
+    return Core::Result<MapModelScanResult>::success(std::move(result));
+}
+
+Core::Result<MapModelScanResult> MapAssetScanner::scanBspModels(
+    const Core::Path::FilesystemPath& bspPath,
+    const MapModelScanOptions& options)
+{
+    if (options.token.isCancelled()) {
+        return Core::Result<MapModelScanResult>::cancelled(
+            QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+    }
+    if (bspPath.isEmpty() || !bspPath.exists() || !bspPath.isFile()) {
+        return Core::Result<MapModelScanResult>::failure(
+            Core::Error::ErrorCode::FileNotFound,
+            QCoreApplication::translate("MapAssetScanner", "BSP file does not exist: %1").arg(bspPath.toString()),
+            bspPath.toString());
+    }
+
+    Core::Error::ExecutionContext guardCtx{
+        .stage = QStringLiteral("Scanning BSP map models"),
+        .resourcePath = bspPath.toString()
+    };
+
+    return Core::Error::ExecutionGuard::guard([&]() -> Core::Result<MapModelScanResult> {
+        Domain::Bsp::BspDecompileConfig cfg;
+        cfg.token = options.token;
+        cfg.loadLumpFiles = false;
+
+        auto bspRes = Domain::Bsp::Internal::BspFile::open(
+            bspPath,
+            /*defaultAppId=*/0,
+            /*loadExternalLumpFiles=*/false,
+            cfg);
+        if (bspRes.isCancelled()) {
+            return Core::Result<MapModelScanResult>::cancelled(bspRes.message());
+        }
+        if (bspRes.isFailure()) {
+            return Core::Result<MapModelScanResult>::failure(bspRes.error(), bspRes.message());
+        }
+
+        if (options.token.isCancelled()) {
+            return Core::Result<MapModelScanResult>::cancelled(
+                QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+        }
+
+        Domain::Bsp::Internal::BspFile bspFile = std::move(bspRes.value());
+        Domain::Bsp::Internal::BspFileReader reader(bspFile, cfg);
+
+        MapModelScanResult result;
+        result.isBsp = true;
+        ModelCollector collector(result);
+
+        // 1. Extract static prop model dictionary from LUMP_GAME_LUMP 'sprp'.
+        reader.loadStaticProps();
+        const auto& data = reader.data();
+        for (const QString& propName : data.staticPropName) {
+            collector.addModel(propName);
+        }
+
+        if (options.token.isCancelled()) {
+            return Core::Result<MapModelScanResult>::cancelled(
+                QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
+        }
+
+        // 2. Scan LUMP_ENTITIES for entity "model" keyvalues ending in ".mdl".
+        reader.loadEntities();
+        for (const auto& entity : data.entities) {
+            for (const auto& kv : entity.keyValues()) {
+                if (kv.key.trimmed().compare(QStringLiteral("model"), Qt::CaseInsensitive) == 0) {
+                    collector.addModel(kv.value);
+                }
+            }
+        }
+
+        return Core::Result<MapModelScanResult>::success(std::move(result));
     }, guardCtx);
 }
 

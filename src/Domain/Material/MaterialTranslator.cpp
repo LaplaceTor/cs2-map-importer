@@ -1250,7 +1250,7 @@ Core::Result<VmatBuildOutput> MaterialTranslator::buildVmat(
     const VmtMaterial& vmt,
     const MaterialPlan& plan,
     const QHash<QString, QString>& exportedPaths,
-    const MaterialTranslatePolicy& /*policy*/,
+    const MaterialTranslatePolicy& policy,
     const std::optional<TextureAtlasFrameInfo>& atlasInfo)
 {
     VmatBuildOutput output;
@@ -1620,7 +1620,7 @@ Core::Result<VmatBuildOutput> MaterialTranslator::buildVmat(
         if (vmt.boolParam(QStringLiteral("$vertexcolor"))) {
             props.set(QStringLiteral("F_PAINT_VERTEX_COLORS"), QStringLiteral("1"));
         }
-        if (vmt.boolParam(QStringLiteral("$forceuv2"))) {
+        if (policy.forceSecondaryUv || vmt.boolParam(QStringLiteral("$forceuv2"))) {
             props.set(QStringLiteral("F_SECONDARY_UV"), QStringLiteral("1"));
         }
 

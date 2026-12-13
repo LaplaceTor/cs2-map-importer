@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <QHash>
+#include <QSet>
 #include <QStringList>
 #include <QVector>
 
@@ -54,6 +55,9 @@ struct MaterialConvertOptions {
     std::vector<Core::Path::FilesystemPath> extraPackArchives;
 
     Domain::Material::MaterialTranslatePolicy translatePolicy;
+    Domain::Material::MaterialUsage defaultMaterialUsage = Domain::Material::MaterialUsage::WorldSurface;
+    /// Normalized lowercase relative material paths (e.g. "materials/foo/bar.vmt") requiring F_SECONDARY_UV.
+    QSet<QString> forceSecondaryUvMaterials;
     bool overwriteNativeAssets = false;
     bool compileResources = true;
     bool cleanupOnFailure = true;

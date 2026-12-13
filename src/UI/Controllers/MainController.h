@@ -7,6 +7,8 @@
 
 #include "Application/Material/MaterialConvertDTOs.h"
 #include "Application/Material/MaterialConvertService.h"
+#include "Application/Model/ModelImportDTOs.h"
+#include "Application/Model/ModelImportService.h"
 #include "Application/Particle/ParticleImportDTOs.h"
 #include "Application/Particle/ParticleImportService.h"
 
@@ -89,6 +91,29 @@ public:
         const QStringList& extraPackArchives = QStringList()
     );
 
+    Q_INVOKABLE void scanMapModels(
+        const QStringList& mapPaths,
+        const QString& source1GameDir = QString(),
+        const QString& s1GameInfoDir = QString()
+    );
+
+    Q_INVOKABLE void startModelImport(
+        const QString& source1GameDir,
+        const QString& cs2BaseDir,
+        const QString& addonName,
+        const QStringList& sourceModelPaths,
+        bool importPhysics = true,
+        bool importAnimations = true,
+        bool importAllLods = false,
+        bool highPrecisionTangentsAndUvs = false,
+        bool overwriteNativeAssets = false,
+        bool skipModelMaterials = false,
+        int characterRigMode = 0,
+        const QString& s1GameType = QString(),
+        const QString& s1GameInfoDir = QString(),
+        const QStringList& extraPackArchives = QStringList()
+    );
+
     void setParticleImportService(std::shared_ptr<Application::Particle::ParticleImportService> service) noexcept {
         m_particleImportService = std::move(service);
     }
@@ -101,6 +126,13 @@ public:
     }
     Application::Material::MaterialConvertService* materialConvertService() const noexcept {
         return m_materialConvertService.get();
+    }
+
+    void setModelImportService(std::shared_ptr<Application::Model::ModelImportService> service) noexcept {
+        m_modelImportService = std::move(service);
+    }
+    Application::Model::ModelImportService* modelImportService() const noexcept {
+        return m_modelImportService.get();
     }
 
 public slots:
@@ -122,7 +154,12 @@ signals:
     void canStartChanged();
     void particleImportFailed(const QString& message);
     void materialConversionFailed(const QString& message);
+    void modelImportFailed(const QString& message);
     void mapMaterialsScanned(
+        const QStringList& entries,
+        const QStringList& extraPackArchives,
+        const QStringList& warnings);
+    void mapModelsScanned(
         const QStringList& entries,
         const QStringList& extraPackArchives,
         const QStringList& warnings);
@@ -142,6 +179,7 @@ private:
     UI::ViewModels::LogViewModel* m_logViewModel = nullptr;
     std::shared_ptr<Application::Particle::ParticleImportService> m_particleImportService;
     std::shared_ptr<Application::Material::MaterialConvertService> m_materialConvertService;
+    std::shared_ptr<Application::Model::ModelImportService> m_modelImportService;
 };
 
 } // namespace UI::Controllers

@@ -36,6 +36,7 @@ MainController::~MainController() {
     cancelAllOperations();
     m_particleImportService.reset();
     m_materialConvertService.reset();
+    m_modelImportService.reset();
 }
 
 void MainController::cancelAllOperations() {
@@ -50,6 +51,12 @@ void MainController::cancelAllOperations() {
     }
     if (m_materialConvertService && m_materialConvertService->isScanningSources()) {
         m_materialConvertService->cancelCurrentSourceScan();
+    }
+    if (m_modelImportService && m_modelImportService->isImporting()) {
+        m_modelImportService->cancelCurrentImport();
+    }
+    if (m_modelImportService && m_modelImportService->isScanningMap()) {
+        m_modelImportService->cancelCurrentMapScan();
     }
 }
 
@@ -511,6 +518,161 @@ void MainController::startMaterialConversion(
     );
 }
 
+void MainController::scanMapModels(
+    const QStringList& mapPaths,
+    const QString& source1GameDir,
+    const QString& s1GameInfoDir
+) {
+    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || mapPaths.isEmpty()) {
+        return;
+    }
+
+    if (!m_modelImportService) {
+        emit alertRequested(
+            QCoreApplication::translate("MainController", "Map Scan Failed"),
+            QCoreApplication::translate("MainController", "Model import service is not available."));
+        return;
+    }
+
+    Application::Model::MapModelScanRequest request;
+    request.mapPaths = mapPaths;
+    request.source1GameDir = source1GameDir;
+    request.s1GameInfoDir = s1GameInfoDir;
+
+    m_isScanningMap = true;
+    emit isScanningMapChanged();
+
+    QPointer<MainController> self(this);
+    (void)m_modelImportService->scanMapModelsAsync(
+        request,
+        [self](const Core::Result<Application::Model::MapModelScanResultDTO>& result) {
+            if (!self) {
+                return;
+            }
+            self->m_isScanningMap = false;
+            emit self->isScanningMapChanged();
+
+            if (result.isCancelled()) {
+                return;
+            }
+            if (result.isFailure()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "Map Scan Failed"),
+                    result.message().isEmpty()
+                        ? QCoreApplication::translate("MainController", "Failed to scan models from the selected map file(s).")
+                        : result.message());
+                return;
+            }
+
+            const auto& data = result.value();
+            if (data.modelRelativePaths.isEmpty()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "No Models Found"),
+                    QCoreApplication::translate("MainController", "No importable models were found in the selected map file(s)."));
+                return;
+            }
+
+            emit self->mapModelsScanned(data.modelRelativePaths, data.extraPackArchives, data.warnings);
+        }
+    );
+}
+
+void MainController::startModelImport(
+    const QString& source1GameDir,
+    const QString& cs2BaseDir,
+    const QString& addonName,
+    const QStringList& sourceModelPaths,
+    bool importPhysics,
+    bool importAnimations,
+    bool importAllLods,
+    bool highPrecisionTangentsAndUvs,
+    bool overwriteNativeAssets,
+    bool skipModelMaterials,
+    int characterRigMode,
+    const QString& s1GameType,
+    const QString& s1GameInfoDir,
+    const QStringList& extraPackArchives
+) {
+    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials) {
+        return;
+    }
+
+    if (m_logViewModel) {
+        m_logViewModel->collapseAll();
+    }
+
+    Application::Model::ModelImportRequest request;
+    request.source1GameDir = source1GameDir;
+    request.s1GameInfoDir = s1GameInfoDir;
+    request.cs2BaseDir = cs2BaseDir;
+    request.addonName = addonName;
+    request.gameId = s1GameType;
+    request.sourceModelPaths = sourceModelPaths;
+    request.extraPackArchives = extraPackArchives;
+    request.importPhysics = importPhysics;
+    request.importAnimations = importAnimations;
+    request.importAllLods = importAllLods;
+    request.highPrecisionTangentsAndUvs = highPrecisionTangentsAndUvs;
+    request.overwriteNativeAssets = overwriteNativeAssets;
+    request.skipModelMaterials = skipModelMaterials;
+    request.characterRigMode = characterRigMode;
+
+    if (!m_modelImportService) {
+        const QString warningMsg = QCoreApplication::translate(
+            "MainController",
+            "Model import service is not available.");
+        emit modelImportFailed(warningMsg);
+        emit alertRequested(
+            QCoreApplication::translate("MainController", "Model Import Failed"),
+            warningMsg);
+        return;
+    }
+
+    m_isProcessing = true;
+    emit isProcessingChanged();
+
+    QPointer<MainController> self(this);
+    (void)m_modelImportService->importModelsAsync(
+        request,
+        [self](const Core::Result<Application::Model::ModelImportResultDTO>& result) {
+            if (!self) {
+                return;
+            }
+            self->m_isProcessing = false;
+            emit self->isProcessingChanged();
+
+            if (result.isSuccess()) {
+                const auto& data = result.valueOr(Application::Model::ModelImportResultDTO{});
+                const bool hasIssues = (data.failedModels > 0 || !data.errors.isEmpty());
+                const QString title = hasIssues
+                    ? QCoreApplication::translate("MainController", "Model Import Completed with Warnings")
+                    : QCoreApplication::translate("MainController", "Model Import Complete");
+                const QString summary = QCoreApplication::translate(
+                    "MainController",
+                    "Converted models: %1\nConverted materials: %2\nCompiled: %3\nSkipped (native CS2): %4\nFailed: %5")
+                    .arg(data.convertedModels)
+                    .arg(data.convertedMaterials)
+                    .arg(data.compiledCount)
+                    .arg(data.skippedNative)
+                    .arg(data.failedModels);
+                emit self->alertRequested(title, summary);
+            } else if (result.isCancelled()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "Import Cancelled"),
+                    QCoreApplication::translate("MainController", "Model import was cancelled by user."));
+            } else {
+                const QString errMsg = result.message().isEmpty()
+                    ? QCoreApplication::translate("MainController", "An error occurred during model import.")
+                    : result.message();
+                emit self->modelImportFailed(errMsg);
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "Model Import Failed"),
+                    errMsg);
+            }
+        }
+    );
+}
+
 void MainController::stopImport() {
     if (m_particleImportService && m_particleImportService->isImporting()) {
         m_particleImportService->cancelCurrentImport();
@@ -523,6 +685,12 @@ void MainController::stopImport() {
     }
     if (m_materialConvertService && m_materialConvertService->isScanningSources()) {
         m_materialConvertService->cancelCurrentSourceScan();
+    }
+    if (m_modelImportService && m_modelImportService->isImporting()) {
+        m_modelImportService->cancelCurrentImport();
+    }
+    if (m_modelImportService && m_modelImportService->isScanningMap()) {
+        m_modelImportService->cancelCurrentMapScan();
     }
 }
 

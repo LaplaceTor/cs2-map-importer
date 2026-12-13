@@ -1554,11 +1554,15 @@ public:
         }
 
         // Plan translation
+        Domain::Material::MaterialTranslatePolicy effectivePolicy = m_options.translatePolicy;
+        if (m_options.forceSecondaryUvMaterials.contains(vmtRelPath)) {
+            effectivePolicy.forceSecondaryUv = true;
+        }
         const Domain::Material::MaterialPlan plan = Domain::Material::MaterialTranslator::plan(
             effectiveVmt,
             vtfProbes,
-            m_options.translatePolicy,
-            Domain::Material::MaterialUsage::WorldSurface);
+            effectivePolicy,
+            m_options.defaultMaterialUsage);
 
         emitMaterialWarnings(vmtRelPath, plan.warnings);
 
@@ -1667,7 +1671,7 @@ public:
 
         // Build and write .vmat
         auto vmatRes = Domain::Material::MaterialTranslator::buildVmat(
-            effectiveVmt, plan, exportedPaths, m_options.translatePolicy, atlasInfo);
+            effectiveVmt, plan, exportedPaths, effectivePolicy, atlasInfo);
         if (vmatRes.isSkipped()) {
             const QString warn = QCoreApplication::translate(
                 "MaterialConvertWorkflow",
@@ -2340,11 +2344,20 @@ public:
             vtfProbes.insert(baseVtfKey, probe);
         }
 
+        Domain::Material::MaterialTranslatePolicy effectivePolicy = m_options.translatePolicy;
+        const QString vmtLookupKey = vmatRelPath.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)
+            ? (vmatRelPath.left(vmatRelPath.size() - 5) + QStringLiteral(".vmt"))
+            : vmatRelPath;
+        if (m_options.forceSecondaryUvMaterials.contains(vmtLookupKey)
+            || m_options.forceSecondaryUvMaterials.contains(vmatRelPath)) {
+            effectivePolicy.forceSecondaryUv = true;
+        }
+
         const Domain::Material::MaterialPlan plan = Domain::Material::MaterialTranslator::plan(
             effectiveVmt,
             vtfProbes,
-            m_options.translatePolicy,
-            Domain::Material::MaterialUsage::WorldSurface);
+            effectivePolicy,
+            m_options.defaultMaterialUsage);
 
         emitMaterialWarnings(vmatRelPath, plan.warnings);
 
@@ -2928,7 +2941,7 @@ public:
 
         // Build clean modern .vmat (without legacy_import) and write atomically.
         auto vmatRes = Domain::Material::MaterialTranslator::buildVmat(
-            effectiveVmt, plan, exportedPaths, m_options.translatePolicy, atlasInfo);
+            effectiveVmt, plan, exportedPaths, effectivePolicy, atlasInfo);
         if (vmatRes.isSkipped()) {
             const QString warn = QCoreApplication::translate(
                 "MaterialConvertWorkflow",

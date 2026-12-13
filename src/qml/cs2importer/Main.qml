@@ -63,6 +63,9 @@ ApplicationWindow {
         function onMapMaterialsScanned(entries, extraPackArchives, warnings) {
             materialTab.addMapEntries(entries, extraPackArchives)
         }
+        function onMapModelsScanned(entries, extraPackArchives, warnings) {
+            modelTab.addMapEntries(entries, extraPackArchives)
+        }
         function onMaterialSourcesScanned(acceptedPaths) {
             materialTab.addFiles(acceptedPaths)
         }
@@ -217,6 +220,26 @@ ApplicationWindow {
         title: qsTr("Select Model Folder")
         onAccepted: {
             modelTab.addFolder(window.fileUrlToNativePath(selectedFolder))
+        }
+    }
+
+    FileDialog {
+        id: modelMapFileDialog
+        title: qsTr("Select VMF or BSP Map Files")
+        nameFilters: ["Map files (*.vmf *.bsp)", "All files (*.*)"]
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            let paths = []
+            for (let i = 0; i < selectedFiles.length; ++i) {
+                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
+            }
+            if (window.mainController && paths.length > 0) {
+                window.mainController.scanMapModels(
+                    paths,
+                    window.gameViewModel ? window.gameViewModel.s1GamePath : "",
+                    window.gameViewModel ? window.gameViewModel.s1GameInfoDir : ""
+                )
+            }
         }
     }
 
@@ -580,6 +603,7 @@ ApplicationWindow {
 
                 onRequestBrowseMdl: mdlFileDialog.open()
                 onRequestBrowseMdlFolder: mdlFolderDialog.open()
+                onRequestBrowseMap: modelMapFileDialog.open()
                 onEmptyFolderEncountered: window.showEmptyFolderAlert(".mdl")
             }
 

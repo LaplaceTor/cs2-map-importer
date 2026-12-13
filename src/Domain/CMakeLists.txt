@@ -103,6 +103,25 @@ qt_add_library(cs2importer_domain STATIC
     Material/MaterialTextureSynthesizer.cpp
     Material/VtexBuilder.h
     Material/VtexBuilder.cpp
+    Model/ModelTypes.h
+    Model/ModelConvertConfig.h
+    Model/Internal/MdlStructs.h
+    Model/Internal/VvdVtxReader.h
+    Model/Internal/VvdVtxReader.cpp
+    Model/Internal/AnimDecoder.h
+    Model/Internal/AnimDecoder.cpp
+    Model/Internal/PhyReader.h
+    Model/Internal/PhyReader.cpp
+    Model/Source1ModelParser.h
+    Model/Source1ModelParser.cpp
+    Model/Cs2CharacterSkeletonLoader.h
+    Model/Cs2CharacterSkeletonLoader.cpp
+    Model/CharacterRigRetargeter.h
+    Model/CharacterRigRetargeter.cpp
+    Model/ModelFbxWriter.h
+    Model/ModelFbxWriter.cpp
+    Model/ModelVmdlWriter.h
+    Model/ModelVmdlWriter.cpp
     Package/Internal/Lzma1Decoder.h
     Package/Internal/Lzma1Decoder.cpp
     Package/Internal/BspPakZipReader.h
