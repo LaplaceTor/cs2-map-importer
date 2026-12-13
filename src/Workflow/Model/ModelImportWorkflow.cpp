@@ -391,6 +391,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
     auto rollbackIfNeeded = [&]() {
         if (options.cleanupOnFailure && !createdFiles.isEmpty()) {
             cleanupCreatedFiles(createdFiles);
+            createdFiles.clear();
         }
     };
 
@@ -827,6 +828,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
                 if (genFile.endsWith(QLatin1String(".vmat"), Qt::CaseInsensitive)
                     || genFile.endsWith(QLatin1String(".vtex"), Qt::CaseInsensitive)) {
                     filesToCompile.append(genFile);
+                    result.generatedMaterialFiles.append(genFile);
                 }
             }
         } else {
@@ -1167,6 +1169,8 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
             result.errors.append(errMsg);
             context.error(errMsg);
             rollbackIfNeeded();
+            result.compilableFiles = filesToCompile;
+            result.allGeneratedFiles = createdFiles;
             return Core::Result<ModelImportResult>::failure(rcRes.error(), errMsg, result);
         }
 
@@ -1179,6 +1183,8 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
     }
 
     context.updateProgress(1.0);
+    result.compilableFiles = filesToCompile;
+    result.allGeneratedFiles = createdFiles;
 
     if (result.convertedModels == 0 && result.skippedNative == 0 && result.failedModels > 0) {
         return Core::Result<ModelImportResult>::failure(

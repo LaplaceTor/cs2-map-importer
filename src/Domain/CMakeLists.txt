@@ -136,6 +136,19 @@ qt_add_library(cs2importer_domain STATIC
     Package/VpkIndex.cpp
     Package/VpkIndexBuilder.h
     Package/VpkIndexBuilder.cpp
+    Particle/DmxDocument.h
+    Particle/DmxBinaryReader.h
+    Particle/DmxBinaryReader.cpp
+    Particle/PcfDocument.h
+    Particle/PcfParser.h
+    Particle/PcfParser.cpp
+    Particle/VpcfDocument.h
+    Particle/VpcfKv3Writer.h
+    Particle/VpcfKv3Writer.cpp
+    Particle/ParticleOperatorCatalog.h
+    Particle/ParticleOperatorCatalog.cpp
+    Particle/ParticleTranslator.h
+    Particle/ParticleTranslator.cpp
     Tool/Cs2PathLayout.h
     Tool/ToolErrors.h
     Tool/Source1ImportLogParser.h

@@ -87,8 +87,8 @@ Item {
                             id: allowDepthBlendCheck
                             objectName: "allowDepthBlendCheck"
                             width: parent.width
-                            text: qsTr("Allow Depth Blend (-particle_allow_depth_blend)")
-                            checked: false
+                            text: qsTr("Allow Depth Blend")
+                            checked: true
                             ToolTip.text: qsTr("Respects $DEPTHBLEND in particle materials to smoothly feather and blend smoke, fire, and fog edges with surrounding world geometry.")
                             ToolTip.visible: hovered
                         }
@@ -97,7 +97,7 @@ Item {
                             id: disableDiffuseCheck
                             objectName: "disableDiffuseCheck"
                             width: parent.width
-                            text: qsTr("Disable Diffuse Lighting (-particle_disable_diffuse)")
+                            text: qsTr("Disable Diffuse Lighting")
                             checked: false
                             ToolTip.text: qsTr("Prevents scene lighting from tinting or darkening particle sprites, preserving their intended self-luminous or vivid colors.")
                             ToolTip.visible: hovered

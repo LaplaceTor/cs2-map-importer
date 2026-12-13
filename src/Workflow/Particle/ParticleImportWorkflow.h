@@ -7,12 +7,15 @@
 namespace Workflow::Particle {
 
 /**
- * @brief Orchestrates the particle import and compilation pipeline.
+ * @brief Orchestrates the native C++20 particle import and compilation pipeline.
  *
- * Execution Pipeline:
- * 1. Conversion: executes Source1ImportTool to convert the PCF into Source 2 .vpcf files.
- * 2. Compilation: executes ResourceCompilerTool to compile generated .vpcf files into .vpcf_c files.
- * 3. Result Aggregation: returns single-layer Core::Result<ParticleImportWorkflowResult>.
+ * Execution Pipeline (zero source1import.exe):
+ * 1. Parse Input PCFs & Cross-PCF Closure: parses DMX/PCF files and resolves child/fallback dependencies.
+ * 2. Material & Texture Export: parses VMTs, reuses CS2 native textures, and exports custom VTFs/sheets/subrects.
+ * 3. Model Dependency Import: reuses CS2 native/addon models and delegates custom C_OP_RenderModels to ModelImportWorkflow.
+ * 4. Native Translation: translates systems to format:vpcf66 (m_nBehaviorVersion = 12) and writes atomically.
+ * 5. Compilation: compiles all generated .vtex/.vmat/.vmdl/.vpcf in a single ResourceCompilerTool batch.
+ * 6. Result Aggregation & Cleanup: supports Partial Success with full rollback on cancellation or zero compiled outputs.
  *
  * Cooperative cancellation and structured logging are unified via Common::ImportContext.
  */

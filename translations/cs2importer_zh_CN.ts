@@ -193,118 +193,118 @@
 <context>
     <name>Application::Model::ModelImportService</name>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="215"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="181"/>
         <source>Using local Source 1 model search root: %1</source>
         <translation>使用本地 Source 1 模型搜索根目录：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="241"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="207"/>
         <source>Source model path does not exist: %1</source>
         <translation>源模型路径不存在：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="259"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="225"/>
         <source>Ignoring unsupported source file: %1</source>
         <translation>已忽略不支持的源文件：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="326"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="292"/>
         <source>Restored canonical path &apos;%1&apos; for loose MDL &apos;%2&apos;</source>
         <translation>已为独立 MDL“%2”还原规范路径“%1”</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="386"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="352"/>
         <source>Prerequisite service is unavailable</source>
         <translation>前置准备服务不可用</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="407"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="373"/>
         <source>Invalid target addon name: %1</source>
         <translation>目标插件（Addon）名称无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="443"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="409"/>
         <source>No valid source MDL model files specified</source>
         <translation>未指定有效的源 MDL 模型文件</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="446"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="412"/>
         <source>Starting model import for addon &apos;%1&apos; (%2 model(s))</source>
         <translation>开始为插件“%1”导入模型（共 %2 个）</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="454"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="420"/>
         <source>Model import workflow was cancelled</source>
         <translation>模型导入流程已取消</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="459"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="425"/>
         <source>Model import workflow was skipped: %1</source>
         <translation>模型导入流程已跳过：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="514"/>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="667"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="480"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="633"/>
         <source>ModelImportService instance must be managed by std::shared_ptr to start async operations</source>
         <translation>ModelImportService 实例必须由 std::shared_ptr 管理才能启动异步操作</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="525"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="491"/>
         <source>Another model import operation is already in progress</source>
         <translation>已有另一个模型导入任务正在进行中</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="562"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="528"/>
         <source>Import Model: %1</source>
         <translation>导入模型：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="564"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="530"/>
         <source>Import Models (%1 items)</source>
         <translation>导入模型（%1 项）</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="619"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="585"/>
         <source>Failed to start async model import task: %1</source>
         <translation>启动异步模型导入任务失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="626"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="592"/>
         <source>Failed to start async model import task due to an unknown exception</source>
         <translation>由于未知异常，启动异步模型导入任务失败</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="677"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="643"/>
         <source>Another map model scan is already in progress</source>
         <translation>已有另一个地图模型扫描任务正在进行中</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="712"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="678"/>
         <source>No map files were specified</source>
         <translation>未指定地图文件</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="745"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="711"/>
         <source>Map model scan was cancelled</source>
         <translation>地图模型扫描已取消</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="755"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="721"/>
         <source>Failed to scan map &apos;%1&apos;: %2</source>
         <translation>扫描地图“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="789"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="755"/>
         <source>Failed to scan selected map files</source>
         <translation>扫描所选地图文件失败</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="837"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="803"/>
         <source>Failed to start map model scan: %1</source>
         <translation>启动地图模型扫描失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Model/ModelImportService.cpp" line="844"/>
+        <location filename="../src/Application/Model/ModelImportService.cpp" line="810"/>
         <source>Failed to start map model scan due to an unknown exception</source>
         <translation>由于未知异常，启动地图模型扫描失败</translation>
     </message>
@@ -1215,6 +1215,44 @@
         <location filename="../src/Core/FileSystem/DirectorySnapshot.cpp" line="56"/>
         <source>Cannot compare DirectorySnapshots from different root directories: &apos;%1&apos; vs &apos;%2&apos;</source>
         <translation>无法比较来自不同根目录的目录快照：&apos;%1&apos; 与 &apos;%2&apos;</translation>
+    </message>
+</context>
+<context>
+    <name>DmxBinaryReader</name>
+    <message>
+        <location filename="../src/Domain/Particle/DmxBinaryReader.cpp" line="160"/>
+        <source>Corrupted or truncated DMX binary data</source>
+        <translation>DMX 二进制数据已损坏或被截断</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/DmxBinaryReader.cpp" line="659"/>
+        <source>DMX input buffer is empty</source>
+        <translation>DMX 输入缓冲区为空</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/DmxBinaryReader.cpp" line="670"/>
+        <source>Invalid DMX header: missing null terminator</source>
+        <translation>无效的 DMX 文件头：缺少空终止符</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/DmxBinaryReader.cpp" line="683"/>
+        <source>Invalid DMX file header</source>
+        <translation>无效的 DMX 文件头</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/DmxBinaryReader.cpp" line="691"/>
+        <source>Unsupported DMX encoding &apos;%1&apos;; only binary DMX is supported</source>
+        <translation>不支持的 DMX 编码“%1”；仅支持二进制 DMX</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/DmxBinaryReader.cpp" line="705"/>
+        <source>Invalid numeric version in DMX header</source>
+        <translation>DMX 文件头中的版本号无效</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/DmxBinaryReader.cpp" line="712"/>
+        <source>Unsupported DMX binary version %1 (supported: 1-5)</source>
+        <translation>不支持的 DMX 二进制版本 %1（支持版本：1-5）</translation>
     </message>
 </context>
 <context>
@@ -3123,92 +3161,92 @@ Failed: %5</source>
 <context>
     <name>MapAssetScanner</name>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="411"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="450"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="572"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="807"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="837"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="868"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="902"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="921"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="940"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="393"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="432"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="554"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="789"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="819"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="850"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="884"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="903"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="922"/>
         <source>Map material scan was cancelled</source>
         <translation>地图材质扫描已取消</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="416"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="641"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="398"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="623"/>
         <source>Skipping cyclic func_instance reference: %1</source>
         <translation>已跳过循环引用的 func_instance：%1</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="429"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="654"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="411"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="636"/>
         <source>Failed to open VMF file: %1</source>
         <translation>无法打开 VMF 文件：%1</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="458"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="486"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="499"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="512"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="522"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="683"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="706"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="440"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="468"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="481"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="494"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="504"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="665"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="688"/>
         <source>Failed to parse VMF file &apos;%1&apos;: %2</source>
         <translation>解析 VMF 文件“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="576"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="750"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="558"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="732"/>
         <source>Reached maximum func_instance recursion depth (%1) at &apos;%2&apos;</source>
         <translation>在“%2”处达到 func_instance 最大递归深度（%1）</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="586"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="760"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="568"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="742"/>
         <source>Could not locate func_instance VMF &apos;%1&apos; referenced by &apos;%2&apos;</source>
         <translation>无法找到“%2”引用的 func_instance 文件“%1”</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="610"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="784"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="592"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="766"/>
         <source>Failed to scan func_instance VMF &apos;%1&apos;: %2</source>
         <translation>扫描 func_instance 文件“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="636"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="675"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="746"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="959"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="989"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1020"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1053"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1072"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="618"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="657"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="728"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="941"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="971"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1002"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1035"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1054"/>
         <source>Map model scan was cancelled</source>
         <translation>地图模型扫描已取消</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="812"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="964"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="794"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="946"/>
         <source>Map file does not exist: %1</source>
         <translation>地图文件不存在：%1</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="826"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="978"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="808"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="960"/>
         <source>Unsupported map file format (expected .vmf or .bsp): %1</source>
         <translation>不支持的地图文件格式（仅支持 .vmf 或 .bsp）：%1</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="842"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="994"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="824"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="976"/>
         <source>VMF file does not exist: %1</source>
         <translation>VMF 文件不存在：%1</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="873"/>
-        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1025"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="855"/>
+        <location filename="../src/Domain/Map/MapAssetScanner.cpp" line="1007"/>
         <source>BSP file does not exist: %1</source>
         <translation>BSP 文件不存在：%1</translation>
     </message>
@@ -4100,147 +4138,147 @@ Failed: %5</source>
 <context>
     <name>ModelImportWorkflow</name>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="120"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="104"/>
         <source>Empty asset relative path.</source>
         <translation>资源相对路径为空。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="212"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="196"/>
         <source>Asset not found: %1</source>
         <translation>未找到资源：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="424"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="351"/>
         <source>Destination addon content directory is empty.</source>
         <translation>目标插件 content 目录为空。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="430"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="357"/>
         <source>CS2 base directory is required for resource compilation.</source>
         <translation>资源编译需要提供 CS2 根目录。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="450"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="377"/>
         <source>No models were requested for import.</source>
         <translation>未指定要导入的模型。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="476"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="404"/>
         <source>Loading CS2 official 86-bone character skeleton...</source>
         <translation>正在加载 CS2 官方 86 骨人物骨架...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="486"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="414"/>
         <source>Loaded CS2 official 86-bone skeleton from %1.</source>
         <translation>已从 %1 加载 CS2 官方 86 骨骨架。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="507"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="435"/>
         <source>Parsing model (%1/%2): %3</source>
         <translation>正在解析模型（%1/%2）：%3</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="515"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="443"/>
         <source>Skipped CS2 native model: %1</source>
         <translation>已跳过 CS2 原生模型：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="534"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="462"/>
         <source>Failed to read model &apos;%1&apos;: %2</source>
         <translation>读取模型“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="595"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="523"/>
         <source>Failed to parse model &apos;%1&apos;: %2</source>
         <translation>解析模型“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="705"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="633"/>
         <source>Character rig retargeting failed for &apos;%1&apos;: %2</source>
         <translation>模型“%1”的人物骨架重定向失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="719"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="647"/>
         <source>Retargeted character &apos;%1&apos; (%2 mapped bones, %3 constraints, %4 jiggle bones).</source>
         <translation>已完成人物“%1”的骨架重定向（%2 根映射骨骼，%3 条约束，%4 根摇晃骨骼）。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="746"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="674"/>
         <source>Resolving model materials and skin families...</source>
         <translation>正在解析模型材质与皮肤族...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="868"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="796"/>
         <source>Converting %1 model material(s)...</source>
         <translation>正在转换 %1 个模型材质...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="906"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="835"/>
         <source>Model material conversion reported failure: %1</source>
         <translation>模型材质转换失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="915"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="844"/>
         <source>Model material conversion is skipped; skipping resourcecompiler compilation for exported .vmdl files.</source>
         <translation>已跳过模型材质转换，将跳过导出 .vmdl 文件的 resourcecompiler 编译。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="953"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="882"/>
         <source>[%1] Material(s) unavailable in CS2 resources (%2); skipping resourcecompiler compilation for this model.</source>
         <translation>[%1] 材质在 CS2 资源中不可用（%2），已跳过该模型的 resourcecompiler 编译。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="978"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="907"/>
         <source>Writing FBX &amp; VMDL (%1/%2): %3</source>
         <translation>正在写出 FBX 与 VMDL（%1/%2）：%3</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1064"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="993"/>
         <source>Invalid output path for mesh FBX: %1</source>
         <translation>网格 FBX 输出路径无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1081"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1010"/>
         <source>Failed to write mesh FBX &apos;%1&apos;: %2</source>
         <translation>写出网格 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1127"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1056"/>
         <source>Failed to write physics FBX &apos;%1&apos;: %2</source>
         <translation>写出物理 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1167"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1096"/>
         <source>Failed to write animation FBX &apos;%1&apos;: %2</source>
         <translation>写出动画 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1180"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1109"/>
         <source>Invalid output path for VMDL: %1</source>
         <translation>VMDL 输出路径无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1189"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1118"/>
         <source>Failed to write VMDL &apos;%1&apos;: %2</source>
         <translation>写出 VMDL“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1216"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1145"/>
         <source>Compiling %1 resource(s) via resourcecompiler...</source>
         <translation>正在通过 resourcecompiler 编译 %1 个资源...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1238"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1167"/>
         <source>Resource compilation failed: %1</source>
         <translation>资源编译失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1259"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1190"/>
         <source>All %1 requested model(s) failed to import.</source>
         <translation>请求的全部 %1 个模型均导入失败。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1266"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1197"/>
         <source>Model import completed: %1 converted, %2 skipped native, %3 failed.</source>
         <translation>模型导入完成：成功转换 %1 个，跳过 CS2 原生 %2 个，失败 %3 个。</translation>
     </message>
@@ -4443,17 +4481,17 @@ Failed: %5</source>
 <context>
     <name>ModelVmdlWriter</name>
     <message>
-        <location filename="../src/Domain/Model/ModelVmdlWriter.cpp" line="1138"/>
+        <location filename="../src/Domain/Model/ModelVmdlWriter.cpp" line="1135"/>
         <source>Cannot build VMDL: ModelAsset pointer is null</source>
         <translation>无法构建 VMDL：ModelAsset 指针为空</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/ModelVmdlWriter.cpp" line="1183"/>
+        <location filename="../src/Domain/Model/ModelVmdlWriter.cpp" line="1180"/>
         <source>VMDL output path is empty</source>
         <translation>VMDL 输出路径为空</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/ModelVmdlWriter.cpp" line="1199"/>
+        <location filename="../src/Domain/Model/ModelVmdlWriter.cpp" line="1196"/>
         <source>Failed to write modeldoc41 VMDL file</source>
         <translation>写出 modeldoc41 VMDL 文件失败</translation>
     </message>
@@ -4705,67 +4743,67 @@ Failed: %5</source>
 <context>
     <name>ParticleImportService</name>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="187"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="190"/>
         <source>ParticleImportService instance must be managed by std::shared_ptr to start async operations</source>
         <translation>ParticleImportService 实例必须由 std::shared_ptr 管理才能启动异步操作</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="199"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="202"/>
         <source>Another import operation is already in progress</source>
         <translation>已有导入操作正在进行</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="280"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="283"/>
         <source>Failed to start async import task: %1</source>
         <translation>启动异步导入任务失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="289"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="292"/>
         <source>Failed to start async import task due to an unknown exception</source>
         <translation>因未知异常导致启动异步导入任务失败</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="224"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="227"/>
         <source>Import Particle: %1</source>
         <translation>导入粒子：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="227"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="230"/>
         <source>Import Particles (%1 files)</source>
         <translation>导入粒子（%1 个文件）</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="95"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="98"/>
         <source>Source PCF file does not exist: %1</source>
         <translation>源 PCF 文件不存在：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="71"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="74"/>
         <source>Prerequisite service is unavailable</source>
         <translation type="unfinished">前置准备服务不可用</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="104"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="107"/>
         <source>No valid source PCF files specified</source>
         <translation>未指定有效的源 PCF 文件</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="107"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="110"/>
         <source>Starting particle import for addon &apos;%1&apos; with %2 PCF file(s)</source>
         <translation>开始为附加内容 &apos;%1&apos; 导入粒子（%2 个 PCF 文件）</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="130"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="133"/>
         <source>Successfully compiled %1 particle resource(s).</source>
         <translation>成功编译 %1 个粒子资源。</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="133"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="136"/>
         <source>%1 particle resource(s) succeeded, %2 failed.</source>
         <translation>%1 个粒子资源成功，%2 个失败。</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="142"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="145"/>
         <source>Particle import failed: No particle resources could be compiled.</source>
         <translation>粒子导入失败：无法编译任何粒子资源。</translation>
     </message>
@@ -4782,7 +4820,7 @@ Failed: %5</source>
         <translation type="vanished">开始为附加内容 &apos;%1&apos; 导入粒子（PCF：&apos;%2&apos;）</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="115"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="118"/>
         <source>Particle import workflow was cancelled</source>
         <translation>粒子导入工作流已取消</translation>
     </message>
@@ -4791,7 +4829,7 @@ Failed: %5</source>
         <translation type="vanished">粒子导入工作流失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="120"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="123"/>
         <source>Particle import workflow was skipped: %1</source>
         <translation>粒子导入工作流已跳过：%1</translation>
     </message>
@@ -4800,7 +4838,7 @@ Failed: %5</source>
         <translation type="vanished">粒子导入工作流成功完成：%1 个已转换，%2 个已编译</translation>
     </message>
     <message>
-        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="343"/>
+        <location filename="../src/Application/Particle/ParticleImportService.cpp" line="346"/>
         <source>Particle import failed</source>
         <translation>粒子导入失败</translation>
     </message>
@@ -4808,100 +4846,257 @@ Failed: %5</source>
 <context>
     <name>ParticleImportWorkflow</name>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="35"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="339"/>
+        <source>Empty asset relative path.</source>
+        <translation>资源相对路径为空。</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="402"/>
+        <source>Asset not found: %1</source>
+        <translation>未找到资源：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="769"/>
         <source>Skipping cleanup of artifact outside expected base directory: %1</source>
         <translation>跳过清理超出预期基目录的产物：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="44"/>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="53"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="780"/>
         <source>Failed to clean up generated artifact: %1 (%2)</source>
         <translation>清理生成的产物失败：%1（%2）</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="59"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="807"/>
         <source>Cleaned up %1 half-finished artifact(s) after cancelled/failed import</source>
         <translation>在导入取消/失败后清理了 %1 个未完成的产物</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="72"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="833"/>
         <source>No source PCF files specified</source>
         <translation>未指定源 PCF 文件</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="96"/>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="252"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="840"/>
+        <source>CS2 base directory and addon name are required</source>
+        <translation>需要指定 CS2 根目录和插件（Addon）名称</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="882"/>
+        <source>Parsing PCF (%1/%2): %3</source>
+        <translation>正在解析 PCF（%1/%2）：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="889"/>
+        <source>Failed to read PCF file: %1</source>
+        <translation>读取 PCF 文件失败：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="900"/>
+        <source>Failed to parse PCF &apos;%1&apos;: %2</source>
+        <translation>解析 PCF“%1”失败：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="918"/>
+        <source>PCF &apos;%1&apos; contains no particle systems</source>
+        <translation>PCF“%1”不包含任何粒子系统</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="947"/>
+        <source>No particle systems could be parsed from the selected PCF files</source>
+        <translation>未能从所选 PCF 文件中解析出任何粒子系统</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="952"/>
+        <source>Resolving cross-PCF particle dependencies...</source>
+        <translation>正在解析跨 PCF 粒子依赖...</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="990"/>
+        <source>Cross-PCF dependency depth limit (%1) reached for particle system &apos;%2&apos;</source>
+        <translation>粒子系统“%2”已达到跨 PCF 依赖深度上限（%1）</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1027"/>
+        <source>Referenced particle system &apos;%1&apos; was not found in batch, CS2 native assets, or Source 1 PCFs</source>
+        <translation>在当前批次、CS2 原生资产或 Source 1 PCF 中均未找到所引用的粒子系统“%1”</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1089"/>
+        <source>Empty target .vtex path</source>
+        <translation>目标 .vtex 路径为空</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1156"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1299"/>
+        <source>Invalid texture output path: %1</source>
+        <translation>无效的贴图输出路径：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1188"/>
+        <source>Invalid sheet output path: %1</source>
+        <translation>无效的精灵图集输出路径：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1248"/>
+        <source>Invalid frame output path: %1</source>
+        <translation>无效的动画帧输出路径：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1271"/>
+        <source>Invalid MKS output path: %1</source>
+        <translation>无效的 MKS 输出路径：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1329"/>
+        <source>Invalid .vtex output path: %1</source>
+        <translation>无效的 .vtex 输出路径：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1362"/>
+        <source>Resolving particle material (%1/%2): %3</source>
+        <translation>正在解析粒子材质（%1/%2）：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1407"/>
+        <source>Failed to export normal map &apos;%1&apos; for material &apos;%2&apos;: %3</source>
+        <translation>为材质“%2”导出法线贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1455"/>
+        <source>Failed to export Subrect texture &apos;%1&apos; for material &apos;%2&apos;: %3</source>
+        <translation>为材质“%2”导出 Subrect 贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1474"/>
+        <source>Failed to export base texture &apos;%1&apos; for material &apos;%2&apos;: %3</source>
+        <translation>为材质“%2”导出基础贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1493"/>
+        <source>Failed to export secondary texture &apos;%1&apos; for material &apos;%2&apos;: %3</source>
+        <translation>为材质“%2”导出次级贴图“%1”失败：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1503"/>
+        <source>Failed to parse VMT &apos;%1&apos;: %2</source>
+        <translation>解析 VMT“%1”失败：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1517"/>
+        <source>Particle material VMT not found: %1</source>
+        <translation>未找到粒子材质 VMT：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1568"/>
+        <source>Importing %1 particle model dependency(ies)...</source>
+        <translation>正在导入 %1 个粒子依赖模型...</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1623"/>
+        <source>Particle model import warning: %1</source>
+        <translation>粒子模型导入警告：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1649"/>
+        <source>Translating particle system (%1/%2): %3</source>
+        <translation>正在转换粒子系统（%1/%2）：%3</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1663"/>
+        <source>Failed to translate particle system &apos;%1&apos;: %2</source>
+        <translation>转换粒子系统“%1”失败：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1681"/>
+        <source>Invalid output path for VPCF: %1</source>
+        <translation>无效的 VPCF 输出路径：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1691"/>
+        <source>Failed to write VPCF &apos;%1&apos;: %2</source>
+        <translation>写入 VPCF“%1”失败：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1725"/>
+        <source>Compiling %1 generated resource(s)</source>
+        <translation>正在编译 %1 个生成的资源</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1782"/>
+        <source>Particle system failed to compile: %1</source>
+        <translation>粒子系统编译失败：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="827"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="876"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="977"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1007"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1352"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1381"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1404"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1426"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1452"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1471"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1490"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1564"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1594"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1644"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1751"/>
         <source>Particle import was cancelled</source>
         <translation>粒子导入已取消</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="116"/>
         <source>Failed to create Source 1 particles directory: %1</source>
-        <translation>创建 Source 1 粒子目录失败：%1</translation>
+        <translation type="vanished">创建 Source 1 粒子目录失败：%1</translation>
     </message>
     <message>
         <source>Failed to copy PCF file to Source 1 particles folder: %1</source>
         <translation type="vanished">复制 PCF 文件至 Source 1 粒子文件夹失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="161"/>
-        <source>Failed to copy PCF file to Source 1 particles folder: %1 (%2)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="170"/>
         <source>Staged PCF file to Source 1 particles folder: %1</source>
-        <translation>已暂存 PCF 文件至 Source 1 粒子文件夹：%1</translation>
+        <translation type="vanished">已暂存 PCF 文件至 Source 1 粒子文件夹：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="178"/>
         <source>Converting PCF (%1/%2): %3</source>
-        <translation>正在转换 PCF（%1/%2）：%3</translation>
+        <translation type="vanished">正在转换 PCF（%1/%2）：%3</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="180"/>
         <source>Converting PCF with source1import: %1</source>
-        <translation>正在使用 source1import 转换 PCF：%1</translation>
+        <translation type="vanished">正在使用 source1import 转换 PCF：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="217"/>
         <source>No .vpcf files generated from PCF: %1</source>
-        <translation>未从 PCF 生成任何 .vpcf 文件：%1</translation>
+        <translation type="vanished">未从 PCF 生成任何 .vpcf 文件：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="229"/>
         <source>PCF &apos;%1&apos;: %2 .vpcf generated, %3 failed</source>
-        <translation>PCF &apos;%1&apos;：生成了 %2 个 .vpcf，%3 个失败</translation>
+        <translation type="vanished">PCF &apos;%1&apos;：生成了 %2 个 .vpcf，%3 个失败</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="232"/>
         <source>PCF &apos;%1&apos;: %2 .vpcf generated</source>
-        <translation>PCF &apos;%1&apos;：生成了 %2 个 .vpcf</translation>
+        <translation type="vanished">PCF &apos;%1&apos;：生成了 %2 个 .vpcf</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="244"/>
         <source>PCF conversion failed for &apos;%1&apos;: %2</source>
-        <translation>PCF &apos;%1&apos; 转换失败：%2</translation>
+        <translation type="vanished">PCF &apos;%1&apos; 转换失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="259"/>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="261"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1713"/>
         <source>No .vpcf files were generated from the selected PCF files</source>
         <translation>未能从所选 PCF 文件中生成任何 .vpcf 文件</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="267"/>
         <source>Compiling %1 generated .vpcf resource(s)</source>
-        <translation>正在编译 %1 个生成的 .vpcf 资源</translation>
+        <translation type="vanished">正在编译 %1 个生成的 .vpcf 资源</translation>
     </message>
     <message>
         <source>Copied PCF file to Source 1 particles folder: %1</source>
         <translation type="vanished">已复制 PCF 文件至 Source 1 粒子文件夹：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="172"/>
         <source>PCF file is already inside Source 1 particles folder: %1</source>
-        <translation>PCF 文件已位于 Source 1 粒子文件夹内：%1</translation>
+        <translation type="vanished">PCF 文件已位于 Source 1 粒子文件夹内：%1</translation>
     </message>
     <message>
         <source>Converting PCF with source1import</source>
@@ -4920,18 +5115,21 @@ Failed: %5</source>
         <translation type="vanished">编译生成的 .vpcf 资源</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="284"/>
         <source>Resource compilation failed: %1</source>
-        <translation>资源编译失败：%1</translation>
+        <translation type="vanished">资源编译失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="318"/>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="320"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1793"/>
         <source>No particle resources were successfully compiled</source>
         <translation>未能成功编译任何粒子资源</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="326"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1808"/>
+        <source>Native particle import summary: %1 compiled, %2 failed, %3 cascaded, %4 texture(s) exported (%5 CS2 native reused), %6 model(s) converted (%7 CS2 native reused).</source>
+        <translation>原生粒子导入汇总：成功编译 %1 个，失败 %2 个，级联导出 %3 个，导出贴图 %4 张（复用 CS2 原生 %5 张），转换模型 %6 个（复用 CS2 原生 %7 个）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1821"/>
         <source>Particle import and compilation completed successfully</source>
         <translation>粒子导入与编译成功完成</translation>
     </message>
@@ -4973,9 +5171,8 @@ Failed: %5</source>
         <translation>选项</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/ParticleTab.qml" line="90"/>
         <source>Allow Depth Blend (-particle_allow_depth_blend)</source>
-        <translation>允许深度混合（-particle_allow_depth_blend）</translation>
+        <translation type="vanished">允许深度混合（-particle_allow_depth_blend）</translation>
     </message>
     <message>
         <location filename="../src/qml/cs2importer/tabs/ParticleTab.qml" line="92"/>
@@ -4983,9 +5180,18 @@ Failed: %5</source>
         <translation>遵循粒子材质中的 $DEPTHBLEND，使烟雾、火焰和雾的边缘与周围世界几何体平滑羽化融合。</translation>
     </message>
     <message>
-        <location filename="../src/qml/cs2importer/tabs/ParticleTab.qml" line="100"/>
         <source>Disable Diffuse Lighting (-particle_disable_diffuse)</source>
-        <translation>禁用漫反射光照（-particle_disable_diffuse）</translation>
+        <translation type="vanished">禁用漫反射光照（-particle_disable_diffuse）</translation>
+    </message>
+    <message>
+        <location filename="../src/qml/cs2importer/tabs/ParticleTab.qml" line="90"/>
+        <source>Allow Depth Blend</source>
+        <translation>允许深度混合</translation>
+    </message>
+    <message>
+        <location filename="../src/qml/cs2importer/tabs/ParticleTab.qml" line="100"/>
+        <source>Disable Diffuse Lighting</source>
+        <translation>禁用漫反射光照</translation>
     </message>
     <message>
         <location filename="../src/qml/cs2importer/tabs/ParticleTab.qml" line="102"/>
@@ -5001,6 +5207,107 @@ Failed: %5</source>
         <location filename="../src/qml/cs2importer/tabs/ParticleTab.qml" line="155"/>
         <source>STOP</source>
         <translation>停止</translation>
+    </message>
+</context>
+<context>
+    <name>ParticleTranslator</name>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="648"/>
+        <source>[%1] Stripped legacy VisibilityInputs (m_nCPin=%2, proxyRadius=%3) on trail/rope renderer to prevent bv=12 occlusion invisibility.</source>
+        <translation>[%1] 已清理拖尾/绳索渲染器上的遗留 VisibilityInputs（m_nCPin=%2，proxyRadius=%3），以防止 bv=12 下遮挡隐身。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="699"/>
+        <source>[%1] Material &apos;%2&apos; has $splinetype=%3 on sprite renderer; kept renderer enabled (warn only).</source>
+        <translation>[%1] 精灵渲染器使用的材质“%2”设置了 $splinetype=%3；已保持渲染器启用（仅警告）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="706"/>
+        <source>[%1] Material &apos;%2&apos; has $splinetype=0 on trail/rope renderer; kept renderer enabled (warn only).</source>
+        <translation>[%1] 拖尾/绳索渲染器使用的材质“%2”设置了 $splinetype=0；已保持渲染器启用（仅警告）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="916"/>
+        <source>[%1] Material &apos;%2&apos; was not resolved to a .vtex path; renderer emitted without texture binding.</source>
+        <translation>[%1] 材质“%2”未能解析为 .vtex 路径；渲染器已输出但未绑定贴图。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1015"/>
+        <source>[%1] Position Within Sphere Random requested multi-CP distribution; normalized to PT_TYPE_CONTROL_POINT (CP%2) for bv=12.</source>
+        <translation>[%1] Position Within Sphere Random 请求了多控制点分布；已针对 bv=12 规范化为 PT_TYPE_CONTROL_POINT（CP%2）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1109"/>
+        <source>[%1] Model particle references &apos;%2&apos; which was not found in CS2 native assets or converted models.</source>
+        <translation>[%1] 模型粒子引用的“%2”在 CS2 原生资产或已转换模型中均未找到。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1125"/>
+        <source>[%1] Upgraded obsolete renderer &apos;render_lights&apos; to C_OP_RenderStandardLight.</source>
+        <translation>[%1] 已将废弃渲染器“render_lights”升级为 C_OP_RenderStandardLight。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1142"/>
+        <source>[%1] Replaced obsolete renderer &apos;render_screen_velocity_rotate&apos; with C_OP_RenderSprites + C_OP_Orient2DRelToCP.</source>
+        <translation>[%1] 已将废弃渲染器“render_screen_velocity_rotate”替换为 C_OP_RenderSprites + C_OP_Orient2DRelToCP。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1154"/>
+        <source>[%1] Downgraded obsolete renderer &apos;render_points&apos; to small-radius C_OP_RenderSprites.</source>
+        <translation>[%1] 已将废弃渲染器“render_points”降级为小半径 C_OP_RenderSprites。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1166"/>
+        <source>[%1] Omitted deprecated &apos;scale emission to used control points&apos; (m_flEmissionScale) on C_OP_ContinuousEmitter for bv=12.</source>
+        <translation>[%1] 已针对 bv=12 忽略 C_OP_ContinuousEmitter 上废弃的“scale emission to used control points”（m_flEmissionScale）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1194"/>
+        <source>[%1] Omitted deprecated &apos;scale emission to used control points&apos; (m_flEmissionScale) on C_OP_NoiseEmitter for bv=12.</source>
+        <translation>[%1] 已针对 bv=12 忽略 C_OP_NoiseEmitter 上废弃的“scale emission to used control points”（m_flEmissionScale）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1311"/>
+        <source>[%1] C_OP_TwistAroundAxis references CP%2 with no in-system CP writer (in bv&gt;=3 it rotates around CP%2 instead of CP0).</source>
+        <translation>[%1] C_OP_TwistAroundAxis 引用了系统内未写入的 CP%2（在 bv&gt;=3 中将围绕 CP%2 而非 CP0 旋转）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1445"/>
+        <source>[%1] Unresolved %2 particle system reference &apos;%3&apos;.</source>
+        <translation>[%1] 未解析的 %2 粒子系统引用“%3”。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1556"/>
+        <source>Particle system definition is null.</source>
+        <translation>粒子系统定义为空。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1609"/>
+        <source>[%1] Skipped unmapped Source 1 operator &apos;%2&apos;.</source>
+        <translation>[%1] 已跳过未映射的 Source 1 算子“%2”。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1640"/>
+        <source>[%1] Skipped unmapped Source 1 initializer &apos;%2&apos;.</source>
+        <translation>[%1] 已跳过未映射的 Source 1 初始化器“%2”。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1651"/>
+        <source>[%1] Eliminated shadowed single-write initializer &apos;%2&apos; (attribute mask 0x%3 already initialized) for bv=12 equivalence.</source>
+        <translation>[%1] 已针对 bv=12 语义等价剔除被覆盖的单写初始化器“%2”（属性掩码 0x%3 已被前置初始化）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Particle/ParticleTranslator.cpp" line="1716"/>
+        <source>[%1] Unresolved child particle system &apos;%2&apos;; omitted from m_Children.</source>
+        <translation>[%1] 未解析的子粒子系统“%2”；已从 m_Children 中省略。</translation>
+    </message>
+</context>
+<context>
+    <name>PcfParser</name>
+    <message>
+        <location filename="../src/Domain/Particle/PcfParser.cpp" line="325"/>
+        <source>DMX document format is &apos;%1&apos;, expected &apos;pcf&apos;</source>
+        <translation>DMX 文档格式为“%1”，预期为“pcf”</translation>
     </message>
 </context>
 <context>
@@ -5651,17 +5958,17 @@ Failed: %5</source>
         <translation>PHY 碰撞文件头无效或已损坏。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Source1ModelParser.cpp" line="58"/>
+        <location filename="../src/Domain/Model/Source1ModelParser.cpp" line="51"/>
         <source>MDL buffer is too small to contain a valid header.</source>
         <translation>MDL 缓冲区过小，无法包含有效文件头。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Source1ModelParser.cpp" line="64"/>
+        <location filename="../src/Domain/Model/Source1ModelParser.cpp" line="57"/>
         <source>Invalid MDL file magic (expected IDST).</source>
         <translation>MDL 文件魔数无效（预期为 IDST）。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Source1ModelParser.cpp" line="70"/>
+        <location filename="../src/Domain/Model/Source1ModelParser.cpp" line="63"/>
         <source>Unsupported Source 1 MDL version %1 (supported: 44-49).</source>
         <translation>不支持的 Source 1 MDL 版本 %1（支持范围：44-49）。</translation>
     </message>
@@ -6172,6 +6479,14 @@ or click Add</source>
         <location filename="../src/Domain/Material/VmtParser.cpp" line="699"/>
         <source>VMAT file does not contain a valid legacy_import block</source>
         <translation>VMAT 文件不包含有效的 legacy_import 块</translation>
+    </message>
+</context>
+<context>
+    <name>VpcfKv3Writer</name>
+    <message>
+        <location filename="../src/Domain/Particle/VpcfKv3Writer.cpp" line="225"/>
+        <source>Failed to write VPCF file &apos;%1&apos;</source>
+        <translation>写入 VPCF 文件“%1”失败</translation>
     </message>
 </context>
 <context>

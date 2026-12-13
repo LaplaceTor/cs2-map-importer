@@ -11,9 +11,8 @@ namespace Application::Particle {
  */
 struct ParticleImportRequest : public Common::BaseImportRequest {
     QStringList sourcePcfPaths;
-    bool allowDepthBlend = false;
+    bool allowDepthBlend = true;
     bool disableDiffuse = false;
-    bool isCsgo = false;
 
     QString sourcePcfPath() const {
         return sourcePcfPaths.isEmpty() ? QString() : sourcePcfPaths.first();
@@ -33,6 +32,11 @@ struct ParticleImportResult {
     int totalConverted = 0;
     int totalCompiled = 0;
     int totalFailed = 0;
+    int totalTexturesExported = 0;
+    int totalTexturesReusedCs2 = 0;
+    int totalModelsConverted = 0;
+    int totalModelsReusedCs2 = 0;
+    int totalCascadedSystems = 0;
 
     bool operator==(const ParticleImportResult& other) const = default;
 };

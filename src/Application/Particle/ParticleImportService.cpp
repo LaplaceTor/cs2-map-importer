@@ -33,8 +33,6 @@ Workflow::Particle::ParticleImportOptions toWorkflowOptions(
     options.sourcePcfPaths = pcfPaths;
     options.allowDepthBlend = request.allowDepthBlend;
     options.disableDiffuse = request.disableDiffuse;
-    options.isCsgo = request.isCsgo || (request.gameId.compare(QStringLiteral("CSGO"), Qt::CaseInsensitive) == 0);
-    options.source1ImportExe = base.source1ImportExe;
     options.resourceCompilerExe = base.resourceCompilerExe;
     options.vpkIndex = base.vpkIndex;
     options.cs2Index = base.cs2Index;
@@ -51,6 +49,11 @@ ParticleImportResult toApplicationResult(const Workflow::Particle::ParticleImpor
     appResult.totalConverted = wfVal.totalConverted;
     appResult.totalCompiled = wfVal.totalCompiled;
     appResult.totalFailed = wfVal.totalFailed;
+    appResult.totalTexturesExported = wfVal.totalTexturesExported;
+    appResult.totalTexturesReusedCs2 = wfVal.totalTexturesReusedCs2;
+    appResult.totalModelsConverted = wfVal.totalModelsConverted;
+    appResult.totalModelsReusedCs2 = wfVal.totalModelsReusedCs2;
+    appResult.totalCascadedSystems = wfVal.totalCascadedSystems;
     return appResult;
 }
 

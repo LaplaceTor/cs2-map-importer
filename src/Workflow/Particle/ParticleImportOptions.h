@@ -21,15 +21,17 @@ struct ParticleImportOptions {
     Core::Path::FilesystemPath cs2BaseDir;
     QString addonName;
     std::vector<Core::Path::FilesystemPath> sourcePcfPaths;
-    bool allowDepthBlend = false;
+    bool allowDepthBlend = true;
     bool disableDiffuse = false;
-    bool isCsgo = false;
-    Core::Path::FilesystemPath source1ImportExe;
     Core::Path::FilesystemPath resourceCompilerExe;
     // Per-tool timeout override in milliseconds; 0 keeps the tool default (120 s).
     int toolTimeoutMs = 0;
     std::shared_ptr<const Domain::Package::VpkIndex> vpkIndex;
     std::shared_ptr<const Domain::Package::VpkIndex> cs2Index;
+    /// Optional local search roots (e.g. external asset directories) searched before Source 1 targets.
+    std::vector<Core::Path::FilesystemPath> localSearchRoots;
+    /// Optional extra pack archives (e.g. BSP embedded Pakfiles) searched before Source 1 targets.
+    std::vector<Core::Path::FilesystemPath> extraPackArchives;
 
     Core::Path::FilesystemPath sourcePcfPath() const {
         return sourcePcfPaths.empty() ? Core::Path::FilesystemPath{} : sourcePcfPaths.front();
@@ -43,11 +45,19 @@ struct ParticleImportOptions {
  */
 struct ParticleImportWorkflowResult {
     QStringList generatedVpcfFiles;
+    QStringList generatedVtexFiles;
+    QStringList generatedVmdlFiles;
     QStringList compiledVpcfCFiles;
     QStringList failedPcfFiles;
+    QStringList warnings;
     int totalConverted = 0;
     int totalCompiled = 0;
     int totalFailed = 0;
+    int totalTexturesExported = 0;
+    int totalTexturesReusedCs2 = 0;
+    int totalModelsConverted = 0;
+    int totalModelsReusedCs2 = 0;
+    int totalCascadedSystems = 0;
 
     bool operator==(const ParticleImportWorkflowResult& other) const = default;
 };

@@ -58,6 +58,9 @@ struct ModelImportResult {
 
     QStringList generatedVmdlFiles;
     QStringList generatedFbxFiles;
+    QStringList generatedMaterialFiles;
+    QStringList compilableFiles;
+    QStringList allGeneratedFiles;
     QStringList compiledAssetPaths;
     QStringList warnings;
     QStringList errors;
