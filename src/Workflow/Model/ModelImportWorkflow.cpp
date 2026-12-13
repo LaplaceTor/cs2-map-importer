@@ -14,6 +14,7 @@
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/Path/PathUtils.h"
 #include "Domain/Asset/AssetLocateStrategy.h"
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Model/CharacterRigRetargeter.h"
 #include "Domain/Model/Cs2CharacterSkeletonLoader.h"
 #include "Domain/Model/ModelFbxWriter.h"
@@ -34,6 +35,7 @@ namespace {
 using Core::Path::FilesystemPath;
 using Domain::Asset::AssetLocateStrategy;
 using Domain::Asset::AssetMatchKind;
+using Domain::Asset::AssetPath;
 using Domain::Model::CharacterRigMode;
 using Domain::Model::CharacterRigRetargeter;
 using Domain::Model::Cs2CharacterSkeletonLoader;
@@ -50,24 +52,6 @@ using Domain::Model::VmdlMaterialRemap;
 using Domain::Model::VmdlRenderMeshEntry;
 using Domain::Model::VmdlWriteRequest;
 using Domain::Package::PackArchivePool;
-
-QString normalizeModelRelPath(QString path) {
-    path = AssetLocateStrategy::normalizeRelativePath(path);
-    if (!path.isEmpty() && !path.startsWith(QLatin1String("models/"))) {
-        path.prepend(QLatin1String("models/"));
-    }
-    if (!path.isEmpty() && !path.endsWith(QLatin1String(".mdl"))) {
-        path.append(QLatin1String(".mdl"));
-    }
-    return path;
-}
-
-QString stripExtension(const QString& relPath, QStringView ext) {
-    if (relPath.endsWith(ext, Qt::CaseInsensitive)) {
-        return relPath.left(relPath.size() - ext.size());
-    }
-    return relPath;
-}
 
 QString sanitizeIdentifier(QString name) {
     name = Core::Path::PathUtils::sanitizeFilename(name.trimmed(), QStringLiteral("_"));
@@ -253,18 +237,11 @@ bool materialCandidateExists(
     return false;
 }
 
-QString resolveMaterialVmtPath(
+QStringList buildMaterialVmtCandidates(
     const QString& rawTexName,
-    const QStringList& cdMaterials,
-    const ModelImportOptions& options,
-    PackArchivePool& pool,
-    const Core::Async::CancellationToken& token)
+    const QStringList& cdMaterials)
 {
-    QString texName = rawTexName;
-    texName.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    while (texName.startsWith(QLatin1Char('/'))) {
-        texName.remove(0, 1);
-    }
+    QString texName = AssetLocateStrategy::normalizeRelativePath(rawTexName.trimmed());
     if (texName.endsWith(QLatin1String(".vmt"), Qt::CaseInsensitive)) {
         texName.chop(4);
     }
@@ -273,42 +250,39 @@ QString resolveMaterialVmtPath(
     }
 
     QStringList candidates;
-    auto addCandidate = [&](QString rel) {
-        rel = AssetLocateStrategy::normalizeRelativePath(rel);
-        if (!rel.startsWith(QLatin1String("materials/"))) {
-            rel.prepend(QLatin1String("materials/"));
-        }
-        if (!rel.endsWith(QLatin1String(".vmt"))) {
-            rel.append(QLatin1String(".vmt"));
-        }
-        if (!candidates.contains(rel)) {
-            candidates.append(rel);
+    auto addCandidate = [&](const QString& rel) {
+        const QString normalized = AssetPath::normalizeAssetRelativePath(rel, u"materials/", u".vmt");
+        if (!normalized.isEmpty() && !candidates.contains(normalized)) {
+            candidates.append(normalized);
         }
     };
 
-    // If texture name already contains a directory separator, probe it directly first
     if (texName.contains(QLatin1Char('/'))) {
         addCandidate(texName);
     }
 
-    for (QString cd : cdMaterials) {
-        cd.replace(QLatin1Char('\\'), QLatin1Char('/'));
-        while (cd.startsWith(QLatin1Char('/'))) {
-            cd.remove(0, 1);
-        }
+    for (const QString& rawCd : cdMaterials) {
+        QString cd = AssetLocateStrategy::normalizeRelativePath(rawCd.trimmed());
         while (cd.endsWith(QLatin1Char('/'))) {
             cd.chop(1);
         }
-        if (cd.isEmpty()) {
-            addCandidate(texName);
-        } else {
-            addCandidate(cd + QLatin1Char('/') + texName);
-        }
+        addCandidate(cd.isEmpty() ? texName : (cd + QLatin1Char('/') + texName));
     }
 
     if (candidates.isEmpty()) {
         addCandidate(texName);
     }
+    return candidates;
+}
+
+QString resolveMaterialVmtPath(
+    const QString& rawTexName,
+    const QStringList& cdMaterials,
+    const ModelImportOptions& options,
+    PackArchivePool& pool,
+    const Core::Async::CancellationToken& token)
+{
+    const QStringList candidates = buildMaterialVmtCandidates(rawTexName, cdMaterials);
 
     for (const QString& cand : candidates) {
         if (token.isCancelled()) {
@@ -319,16 +293,30 @@ QString resolveMaterialVmtPath(
         }
     }
 
+    // Fallback probe: check whether any candidate already exists in CS2 native VPK or addon content (.vmat)
+    for (const QString& cand : candidates) {
+        if (token.isCancelled()) {
+            return {};
+        }
+        const QString candVmat = AssetPath::replaceExtension(cand, u".vmat");
+        if (options.cs2Index && options.cs2Index->hasCs2NativeAsset(candVmat)) {
+            return cand;
+        }
+        const auto diskOpt = options.destContentDir.resolveBelow(candVmat);
+        if (diskOpt.has_value() && Core::FileSystem::FileSystem::isFile(diskOpt->toString())) {
+            return cand;
+        }
+    }
+
     return {};
 }
 
-QString vmtToVmatRelPath(const QString& vmtRelPath) {
-    QString vmat = AssetLocateStrategy::normalizeRelativePath(vmtRelPath);
-    if (vmat.endsWith(QLatin1String(".vmt"), Qt::CaseInsensitive)) {
-        vmat.chop(4);
-    }
-    vmat.append(QLatin1String(".vmat"));
-    return vmat;
+QString defaultCandidateVmtPath(
+    const QString& rawTexName,
+    const QStringList& cdMaterials)
+{
+    const QStringList candidates = buildMaterialVmtCandidates(rawTexName, cdMaterials);
+    return candidates.isEmpty() ? QString() : candidates.first();
 }
 
 struct PreparedModel {
@@ -337,6 +325,8 @@ struct PreparedModel {
     QStringList fbxMaterialNames;
     QVector<VmdlMaterialRemap> defaultMaterialRemaps;
     QVector<VmdlMaterialGroup> extraMaterialGroups;
+    bool skipCompile = false;
+    QStringList missingMaterials;
 };
 
 void cleanupCreatedFiles(const QStringList& createdFiles) {
@@ -372,7 +362,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
     QSet<QString> seenModels;
     normalizedModels.reserve(options.modelRelativePaths.size());
     for (const QString& rawPath : options.modelRelativePaths) {
-        const QString norm = normalizeModelRelPath(rawPath);
+        const QString norm = AssetPath::normalizeAssetRelativePath(rawPath, u"models/", u".mdl");
         if (!norm.isEmpty() && !seenModels.contains(norm)) {
             seenModels.insert(norm);
             normalizedModels.append(norm);
@@ -390,7 +380,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
     // Build normalized direct override lookup
     QHash<QString, FilesystemPath> normalizedOverrides;
     for (auto it = options.directModelOverrides.cbegin(); it != options.directModelOverrides.cend(); ++it) {
-        normalizedOverrides.insert(normalizeModelRelPath(it.key()), it.value());
+        normalizedOverrides.insert(AssetPath::normalizeAssetRelativePath(it.key(), u"models/", u".mdl"), it.value());
     }
 
     // Single shared PackArchivePool across all stages (and forwarded to MaterialConvertWorkflow)
@@ -475,7 +465,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
             continue;
         }
 
-        const QString stem = stripExtension(relMdlPath, u".mdl");
+        const QString stem = AssetPath::replaceExtension(relMdlPath, {});
         QByteArray vvdBytes;
         QByteArray vtxBytes;
         QByteArray phyBytes;
@@ -558,7 +548,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
 
             std::queue<QString> includeQueue;
             for (const QString& inc : asset.includeModelPaths) {
-                const QString normInc = normalizeModelRelPath(inc);
+                const QString normInc = AssetPath::normalizeAssetRelativePath(inc, u"models/", u".mdl");
                 if (!visitedIncludes.contains(normInc)) {
                     visitedIncludes.insert(normInc);
                     includeQueue.push(normInc);
@@ -585,7 +575,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
                     continue;
                 }
 
-                const QString incStem = stripExtension(incPath, u".mdl");
+                const QString incStem = AssetPath::replaceExtension(incPath, {});
                 QByteArray incAniBytes;
                 if (auto r = readAssetBytes(incStem + QStringLiteral(".ani"), std::nullopt, siblingDir, options, pool, context.token()); r.isSuccess()) {
                     incAniBytes = std::move(r.value());
@@ -602,7 +592,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
                 headerOnlyCfg.importAnimations = false;
                 if (auto nestedRes = Source1ModelParser::parse(headerOnlyInputs, headerOnlyCfg, context.token()); nestedRes.isSuccess()) {
                     for (const QString& nestedInc : nestedRes.value().includeModelPaths) {
-                        const QString normNested = normalizeModelRelPath(nestedInc);
+                        const QString normNested = AssetPath::normalizeAssetRelativePath(nestedInc, u"models/", u".mdl");
                         if (!visitedIncludes.contains(normNested)) {
                             visitedIncludes.insert(normNested);
                             includeQueue.push(normNested);
@@ -682,7 +672,6 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
     context.updateCurrentMessage(
         QCoreApplication::translate("ModelImportWorkflow", "Resolving model materials and skin families..."));
 
-    const QString kFallbackMaterial = QStringLiteral("materials/dev/reflectivity_30.vmat");
     QStringList allMaterialVmtPaths;
     QSet<QString> seenMaterialVmts;
     QSet<QString> forceSecondaryUvMaterials;
@@ -698,18 +687,18 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
         QVector<QString> resolvedVmtPerTex(numTextures);
         QVector<QString> resolvedVmatPerTex(numTextures);
 
-        if (!options.skipModelMaterials) {
-            for (int ti = 0; ti < numTextures; ++ti) {
-                const QString vmtPath = resolveMaterialVmtPath(
-                    asset.textures[ti],
-                    asset.cdMaterials,
-                    options,
-                    pool,
-                    context.token());
-                resolvedVmtPerTex[ti] = vmtPath;
+        for (int ti = 0; ti < numTextures; ++ti) {
+            const QString vmtPath = resolveMaterialVmtPath(
+                asset.textures[ti],
+                asset.cdMaterials,
+                options,
+                pool,
+                context.token());
+            resolvedVmtPerTex[ti] = vmtPath;
 
-                if (!vmtPath.isEmpty()) {
-                    resolvedVmatPerTex[ti] = vmtToVmatRelPath(vmtPath);
+            if (!vmtPath.isEmpty()) {
+                resolvedVmatPerTex[ti] = AssetPath::replaceExtension(vmtPath, u".vmat");
+                if (!options.skipModelMaterials) {
                     if (!seenMaterialVmts.contains(vmtPath)) {
                         seenMaterialVmts.insert(vmtPath);
                         allMaterialVmtPaths.append(vmtPath);
@@ -717,14 +706,11 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
                     if (asset.hasUv2) {
                         forceSecondaryUvMaterials.insert(vmtPath);
                     }
-                } else {
-                    resolvedVmatPerTex[ti] = kFallbackMaterial;
-                    const QString warnMsg = QCoreApplication::translate(
-                        "ModelImportWorkflow",
-                        "[%1] Source material '%2' not found; using fallback material.")
-                                                .arg(pm.relMdlPath, asset.textures[ti]);
-                    result.warnings.append(warnMsg);
-                    context.warning(warnMsg);
+                }
+            } else {
+                const QString expectedVmt = defaultCandidateVmtPath(asset.textures[ti], asset.cdMaterials);
+                if (!expectedVmt.isEmpty()) {
+                    resolvedVmatPerTex[ti] = AssetPath::replaceExtension(expectedVmt, u".vmat");
                 }
             }
         }
@@ -751,46 +737,50 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
             usedFbxMatNames.insert(fbxName.toLower());
             pm.fbxMaterialNames.append(fbxName);
 
-            if (!options.skipModelMaterials) {
-                const QString targetVmat = (texIdx >= 0 && texIdx < numTextures && !resolvedVmatPerTex[texIdx].isEmpty())
-                    ? resolvedVmatPerTex[texIdx]
-                    : kFallbackMaterial;
-                defaultVmatPerSlot[slot] = targetVmat;
+            const QString targetVmat = (texIdx >= 0 && texIdx < numTextures)
+                ? resolvedVmatPerTex[texIdx]
+                : QString();
+            defaultVmatPerSlot[slot] = targetVmat;
 
+            if (!targetVmat.isEmpty()) {
                 VmdlMaterialRemap remap;
                 remap.from = fbxName + QStringLiteral(".vmat");
                 remap.to = targetVmat;
                 pm.defaultMaterialRemaps.append(std::move(remap));
+            } else {
+                pm.missingMaterials.append(fbxName + QStringLiteral(".vmat"));
             }
         }
 
         // Additional skin families (1..N-1)
-        if (!options.skipModelMaterials) {
-            for (int fam = 1; fam < asset.skinFamilies.size(); ++fam) {
-                const auto& famRow = asset.skinFamilies[fam];
-                VmdlMaterialGroup grp;
-                grp.name = QString::number(fam);
-                QSet<QString> seenFromInGroup;
+        for (int fam = 1; fam < asset.skinFamilies.size(); ++fam) {
+            const auto& famRow = asset.skinFamilies[fam];
+            VmdlMaterialGroup grp;
+            grp.name = QString::number(fam);
+            QSet<QString> seenFromInGroup;
 
-                const int cols = std::min(slotCount, static_cast<int>(famRow.size()));
-                for (int slot = 0; slot < cols; ++slot) {
-                    const int defTex = asset.skinFamilies[0][slot];
-                    const int famTex = famRow[slot];
-                    if (famTex == defTex || famTex < 0 || famTex >= numTextures) {
-                        continue;
-                    }
-                    const QString& fromVmat = defaultVmatPerSlot[slot];
-                    const QString& toVmat = resolvedVmatPerTex[famTex];
-                    if (fromVmat.isEmpty() || toVmat.isEmpty() || fromVmat == toVmat) {
-                        continue;
-                    }
-                    if (!seenFromInGroup.contains(fromVmat)) {
-                        seenFromInGroup.insert(fromVmat);
-                        grp.remaps.append(VmdlMaterialRemap{fromVmat, toVmat});
-                    }
+            const int cols = std::min(slotCount, static_cast<int>(famRow.size()));
+            for (int slot = 0; slot < cols; ++slot) {
+                const int defTex = asset.skinFamilies[0][slot];
+                const int famTex = famRow[slot];
+                if (famTex == defTex || famTex < 0 || famTex >= numTextures) {
+                    continue;
                 }
-                pm.extraMaterialGroups.append(std::move(grp));
+                const QString& fromVmat = defaultVmatPerSlot[slot];
+                const QString& toVmat = resolvedVmatPerTex[famTex];
+                if (fromVmat.isEmpty() || toVmat.isEmpty() || fromVmat == toVmat) {
+                    continue;
+                }
+                if (!seenFromInGroup.contains(fromVmat)) {
+                    seenFromInGroup.insert(fromVmat);
+                    grp.remaps.append(VmdlMaterialRemap{fromVmat, toVmat});
+                }
             }
+            pm.extraMaterialGroups.append(std::move(grp));
+        }
+
+        if (options.skipModelMaterials) {
+            pm.skipCompile = true;
         }
     }
     context.updateProgress(0.60);
@@ -846,11 +836,18 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
             context.warning(warnMsg);
         }
     }
-    // Guard against unconverted/unsupported materials causing CS2 missing-material fatal errors
-    if (!options.skipModelMaterials) {
+    // Check whether all referenced materials exist in CS2 resources (native VPK or addon content);
+    // do NOT substitute fallback materials — skip resourcecompiler compilation for models with missing materials instead.
+    if (options.skipModelMaterials) {
+        const QString warnMsg = QCoreApplication::translate(
+            "ModelImportWorkflow",
+            "Model material conversion is skipped; skipping resourcecompiler compilation for exported .vmdl files.");
+        result.warnings.append(warnMsg);
+        context.warning(warnMsg);
+    } else {
         auto vmatAvailable = [&](const QString& vmatRelPath) -> bool {
-            if (vmatRelPath.isEmpty() || vmatRelPath == kFallbackMaterial) {
-                return true;
+            if (vmatRelPath.isEmpty()) {
+                return false;
             }
             if (options.cs2Index && options.cs2Index->hasCs2NativeAsset(vmatRelPath)) {
                 return true;
@@ -859,23 +856,33 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
             return diskOpt.has_value() && Core::FileSystem::FileSystem::isFile(diskOpt->toString());
         };
         for (auto& pm : preparedModels) {
-            for (auto& r : pm.defaultMaterialRemaps) {
-                if (!vmatAvailable(r.to)) {
-                    const QString warnMsg = QCoreApplication::translate(
-                        "ModelImportWorkflow",
-                        "[%1] Converted material '%2' unavailable; using fallback material.")
-                                                .arg(pm.relMdlPath, r.to);
-                    result.warnings.append(warnMsg);
-                    context.warning(warnMsg);
-                    r.to = kFallbackMaterial;
-                }
-            }
-            for (auto& grp : pm.extraMaterialGroups) {
-                for (auto& r : grp.remaps) {
-                    if (!vmatAvailable(r.to)) {
-                        r.to = kFallbackMaterial;
+            QSet<QString> seenMissing;
+            auto recordIfMissing = [&](const QString& vmatRelPath) {
+                if (!vmatAvailable(vmatRelPath)) {
+                    const QString key = vmatRelPath.toLower();
+                    if (!seenMissing.contains(key)) {
+                        seenMissing.insert(key);
+                        pm.missingMaterials.append(vmatRelPath.isEmpty() ? QStringLiteral("<empty>") : vmatRelPath);
                     }
                 }
+            };
+
+            for (const auto& r : pm.defaultMaterialRemaps) {
+                recordIfMissing(r.to);
+            }
+            for (const auto& grp : pm.extraMaterialGroups) {
+                for (const auto& r : grp.remaps) {
+                    recordIfMissing(r.to);
+                }
+            }
+            if (!pm.missingMaterials.isEmpty()) {
+                pm.skipCompile = true;
+                const QString warnMsg = QCoreApplication::translate(
+                    "ModelImportWorkflow",
+                    "[%1] Material(s) unavailable in CS2 resources (%2); skipping resourcecompiler compilation for this model.")
+                                            .arg(pm.relMdlPath, pm.missingMaterials.join(QStringLiteral(", ")));
+                result.warnings.append(warnMsg);
+                context.warning(warnMsg);
             }
         }
     }
@@ -900,7 +907,7 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
                 .arg(numPrepared)
                 .arg(pm.relMdlPath));
 
-        const QString relWithoutExt = stripExtension(pm.relMdlPath, u".mdl");
+        const QString relWithoutExt = AssetPath::replaceExtension(pm.relMdlPath, {});
         const QFileInfo relInfo(relWithoutExt);
         const QString relDir = relInfo.path() == QLatin1String(".") ? QString() : relInfo.path();
         const QString stem = relInfo.fileName();
@@ -924,12 +931,8 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
         VmdlWriteRequest vmdlReq;
         vmdlReq.asset = &asset;
         vmdlReq.config = options.convertConfig;
-        if (options.skipModelMaterials) {
-            vmdlReq.globalDefaultMaterial = kFallbackMaterial;
-        } else {
-            vmdlReq.defaultMaterialRemaps = pm.defaultMaterialRemaps;
-            vmdlReq.extraMaterialGroups = pm.extraMaterialGroups;
-        }
+        vmdlReq.defaultMaterialRemaps = pm.defaultMaterialRemaps;
+        vmdlReq.extraMaterialGroups = pm.extraMaterialGroups;
 
         bool modelWriteFailed = false;
         QSet<QString> usedMeshEntryNames;
@@ -1119,7 +1122,9 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
 
         createdFiles.append(vmdlAbsOpt->toString());
         result.generatedVmdlFiles.append(vmdlAbsOpt->toString());
-        filesToCompile.append(vmdlAbsOpt->toString());
+        if (!pm.skipCompile) {
+            filesToCompile.append(vmdlAbsOpt->toString());
+        }
         ++result.convertedModels;
 
         context.updateProgress(0.75 + 0.15 * (static_cast<double>(pi + 1) / numPrepared));

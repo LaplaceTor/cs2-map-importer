@@ -152,6 +152,65 @@ QString AssetPath::sanitizeAssetName(const QString& assetName, const QString& re
     return result;
 }
 
+QString AssetPath::normalizeAssetRelativePath(
+    const QString& rawPath,
+    QStringView requiredPrefix,
+    QStringView requiredExtension) {
+    QString normalized = rawPath.trimmed();
+    if (normalized.isEmpty()) {
+        return {};
+    }
+
+    normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    while (normalized.startsWith(QLatin1Char('/'))) {
+        normalized.remove(0, 1);
+    }
+    while (normalized.contains(QStringLiteral("//"))) {
+        normalized.replace(QStringLiteral("//"), QStringLiteral("/"));
+    }
+
+    normalized = normalized.toLower();
+    if (!requiredPrefix.isEmpty()) {
+        const QString prefix = requiredPrefix.toString().toLower();
+        if (!normalized.startsWith(prefix)) {
+            normalized.prepend(prefix);
+        }
+    }
+    if (!requiredExtension.isEmpty()) {
+        const QString ext = requiredExtension.toString().toLower();
+        if (!normalized.endsWith(ext)) {
+            normalized.append(ext);
+        }
+        if (normalized == ext || normalized.endsWith(QLatin1Char('/') + ext)) {
+            return {};
+        }
+    }
+
+    const AssetPath validated(normalized);
+    return validated.isValid() ? validated.toString() : QString();
+}
+
+QString AssetPath::replaceExtension(const QString& relativePath, QStringView newExtension) {
+    QString normalized = relativePath.trimmed();
+    normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    while (normalized.startsWith(QLatin1Char('/'))) {
+        normalized.remove(0, 1);
+    }
+    if (normalized.isEmpty()) {
+        return {};
+    }
+
+    const qsizetype lastSlash = normalized.lastIndexOf(QLatin1Char('/'));
+    const qsizetype lastDot = normalized.lastIndexOf(QLatin1Char('.'));
+    if (lastDot > lastSlash) {
+        normalized.truncate(lastDot);
+    }
+    if (!newExtension.isEmpty()) {
+        normalized.append(newExtension);
+    }
+    return normalized;
+}
+
 bool AssetPath::operator==(const AssetPath& other) const {
     return m_path == other.m_path;
 }

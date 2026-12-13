@@ -1,4 +1,5 @@
 #include "Domain/Model/Source1ModelParser.h"
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Model/Internal/AnimDecoder.h"
 #include "Domain/Model/Internal/MdlStructs.h"
 #include "Domain/Model/Internal/PhyReader.h"
@@ -38,16 +39,8 @@ QString readFixedString(const char* buf, size_t maxLen) {
     return QString::fromUtf8(buf, static_cast<qsizetype>(len));
 }
 
-QString normalizeCanonicalModelPath(QString raw) {
-    raw.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    while (raw.startsWith(QLatin1Char('/'))) {
-        raw.remove(0, 1);
-    }
-    raw = raw.trimmed().toLower();
-    if (!raw.isEmpty() && !raw.startsWith(QLatin1String("models/"))) {
-        raw.prepend(QLatin1String("models/"));
-    }
-    return raw;
+QString normalizeCanonicalModelPath(const QString& raw) {
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(raw, u"models/", u".mdl");
 }
 
 Core::Result<StudioHdr> readAndValidateMdlHeader(QByteArrayView mdlBytes) {

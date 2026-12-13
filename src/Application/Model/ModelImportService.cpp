@@ -16,6 +16,8 @@
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/Logging/TaskLoggingContext.h"
+#include "Core/Path/PathUtils.h"
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Game/GameInstallationResolver.h"
 #include "Domain/Map/MapAssetScanner.h"
 #include "Domain/Model/ModelConvertConfig.h"
@@ -53,17 +55,9 @@ bool isRelativeModelEntry(const QString& rawItem, QString& outNormalized)
     if (trimmed.isEmpty() || trimmed.contains(u':') || QDir::isAbsolutePath(trimmed)) {
         return false;
     }
-    QString slashNorm = trimmed;
-    slashNorm.replace(u'\\', u'/');
-    while (slashNorm.startsWith(u'/')) {
-        slashNorm.remove(0, 1);
-    }
-    while (slashNorm.contains(QStringLiteral("//"))) {
-        slashNorm.replace(QStringLiteral("//"), QStringLiteral("/"));
-    }
-    const QString lower = slashNorm.toLower();
-    if (lower.startsWith(QStringLiteral("models/")) && lower.endsWith(QStringLiteral(".mdl"))) {
-        outNormalized = lower;
+    const QString normalized = Domain::Asset::AssetPath::normalizeAssetRelativePath(trimmed);
+    if (normalized.startsWith(QStringLiteral("models/")) && normalized.endsWith(QStringLiteral(".mdl"))) {
+        outNormalized = normalized;
         return true;
     }
     return false;
@@ -110,16 +104,13 @@ ModelImportRequest sanitizeRequest(const ModelImportRequest& request)
     return cleaned;
 }
 
-QString normalizeSearchRoot(QString root)
+QString normalizeSearchRoot(const QString& root)
 {
-    root.replace(u'\\', u'/');
-    while (root.size() > 3 && root.endsWith(u'/')) {
-        root.chop(1);
+    QString normalized = Core::Path::PathUtils::normalize(root);
+    if (normalized.size() == 2 && normalized.at(0).isLetter() && normalized.at(1) == u':') {
+        normalized.append(u'/');
     }
-    if (root.size() == 2 && root.at(0).isLetter() && root.at(1) == u':') {
-        root.append(u'/');
-    }
-    return root;
+    return normalized;
 }
 
 Domain::Model::CharacterRigMode toCharacterRigMode(int modeValue) noexcept
@@ -148,32 +139,7 @@ QString probeLooseMdlCanonicalPath(const QString& absPath)
     }
 
     auto probeRes = Domain::Model::Source1ModelParser::probeCanonicalModelPath(bytesRes.value());
-    if (!probeRes.isSuccess()) {
-        return {};
-    }
-
-    QString canonical = probeRes.value().trimmed();
-    canonical.replace(u'\\', u'/');
-    while (canonical.startsWith(u'/')) {
-        canonical.remove(0, 1);
-    }
-    while (canonical.contains(QStringLiteral("//"))) {
-        canonical.replace(QStringLiteral("//"), QStringLiteral("/"));
-    }
-    canonical = canonical.toLower();
-    if (canonical.isEmpty() || canonical.contains(u':') || canonical.contains(QStringLiteral(".."))) {
-        return {};
-    }
-    if (!canonical.startsWith(QStringLiteral("models/"))) {
-        canonical.prepend(QStringLiteral("models/"));
-    }
-    if (!canonical.endsWith(QStringLiteral(".mdl"))) {
-        canonical.append(QStringLiteral(".mdl"));
-    }
-    if (canonical == QStringLiteral("models/.mdl") || canonical.endsWith(QStringLiteral("/.mdl"))) {
-        return {};
-    }
-    return canonical;
+    return probeRes.isSuccess() ? probeRes.value() : QString();
 }
 
 void resolveModelInputs(

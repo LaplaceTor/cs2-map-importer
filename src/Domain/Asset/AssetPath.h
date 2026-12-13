@@ -27,6 +27,22 @@ public:
                                                       const Core::Path::FilesystemPath& filePath);
     static QString sanitizeAssetName(const QString& assetName, const QString& replacement = QStringLiteral("_"));
 
+    /**
+     * @brief Normalizes a Valve game-relative asset path (slashes, leading '/', duplicate '//',
+     *        lowercase, and AssetPath traversal/syntax validation), optionally enforcing a root
+     *        directory prefix (e.g. "models/", "materials/") and extension (e.g. ".mdl", ".vmt").
+     * @return Canonical lowercase relative path, or empty string if invalid/unsafe.
+     */
+    static QString normalizeAssetRelativePath(
+        const QString& rawPath,
+        QStringView requiredPrefix = {},
+        QStringView requiredExtension = {});
+
+    /**
+     * @brief Replaces the final extension of a relative asset path (or strips it when newExtension is empty).
+     */
+    static QString replaceExtension(const QString& relativePath, QStringView newExtension);
+
     bool operator==(const AssetPath& other) const;
     bool operator!=(const AssetPath& other) const;
     bool operator<(const AssetPath& other) const;

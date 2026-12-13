@@ -219,7 +219,7 @@ Item {
                             width: parent.width
                             text: qsTr("Skip Model Materials")
                             checked: false
-                            ToolTip.text: qsTr("Skips converting referenced .vmt materials and exports only the model geometry, physics, and .vmdl definition.")
+                            ToolTip.text: qsTr("Skips converting referenced .vmt materials and skips resourcecompiler compilation, exporting only the FBX files and .vmdl definition.")
                             ToolTip.visible: hovered
                         }
 

@@ -13,6 +13,7 @@
 #include "Core/Error/ErrorCode.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/KeyValues/KeyValuesReader.h"
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Bsp/BspDecompileConfig.h"
 #include "Domain/Bsp/Internal/BspFileReader.h"
 #include "Domain/Bsp/Internal/BspStructs.h"
@@ -142,31 +143,12 @@ QString normalizeSkyboxName(const QString& rawValue)
 
 QString normalizeModelRelativePath(const QString& rawValue)
 {
-    QString trimmed = rawValue.trimmed();
-    if (trimmed.isEmpty() || trimmed.startsWith(u'*') || isPureInteger(trimmed)) {
+    const QString trimmed = rawValue.trimmed();
+    if (trimmed.isEmpty() || trimmed.startsWith(u'*') || isPureInteger(trimmed)
+        || !trimmed.endsWith(QStringLiteral(".mdl"), Qt::CaseInsensitive)) {
         return {};
     }
-
-    trimmed.replace(u'\\', u'/');
-    while (trimmed.startsWith(u'/')) {
-        trimmed.remove(0, 1);
-    }
-    while (trimmed.contains(QStringLiteral("//"))) {
-        trimmed.replace(QStringLiteral("//"), QStringLiteral("/"));
-    }
-
-    QString lower = trimmed.toLower();
-    if (lower.isEmpty() || hasUnsafePathToken(lower) || !lower.endsWith(QStringLiteral(".mdl"))) {
-        return {};
-    }
-
-    if (!lower.startsWith(QStringLiteral("models/"))) {
-        lower.prepend(QStringLiteral("models/"));
-    }
-    if (lower == QStringLiteral("models/.mdl") || lower.endsWith(QStringLiteral("/.mdl"))) {
-        return {};
-    }
-    return lower;
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(trimmed, u"models/", u".mdl");
 }
 
 bool isSkippedMaterialEntityClass(QStringView lowerClassName) noexcept

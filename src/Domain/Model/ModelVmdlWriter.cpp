@@ -13,6 +13,7 @@
 #include "Core/Error/ErrorCode.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/AtomicFile.h"
+#include "Domain/Asset/AssetLocateStrategy.h"
 #include "Domain/Model/ModelFbxWriter.h"
 
 namespace Domain::Model {
@@ -86,12 +87,8 @@ QString escapeKv3(const QString& s) {
     return out;
 }
 
-QString normalizeRelPath(QString p) {
-    p.replace(u'\\', u'/');
-    while (p.startsWith(u'/')) {
-        p.remove(0, 1);
-    }
-    return p;
+QString normalizeRelPath(const QString& p) {
+    return Domain::Asset::AssetLocateStrategy::normalizeRelativePath(p);
 }
 
 QString sanitizeNodeName(const QString& raw, const QString& fallback) {
