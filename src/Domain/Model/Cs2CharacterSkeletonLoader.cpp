@@ -1,103 +1,24 @@
 #include "Domain/Model/Cs2CharacterSkeletonLoader.h"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
-#include <cstring>
 #include <memory>
 #include <vector>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QHash>
 
 #include "Core/Error/ErrorCode.h"
-#include "Domain/Package/PackArchive.h"
+#include "Core/Process/ProcessOptions.h"
+#include "Core/Process/ProcessRunner.h"
+#include "Domain/Tool/Cs2PathLayout.h"
 
 namespace Domain::Model {
 
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-
-// ============================================================================
-// Binary & Compression Helpers
-// ============================================================================
-
-template <typename T>
-bool readLe(const uint8_t* data, size_t size, size_t offset, T& out) noexcept
-{
-    if (offset > size || size - offset < sizeof(T)) {
-        return false;
-    }
-    std::memcpy(&out, data + offset, sizeof(T));
-    return true;
-}
-
-bool decompressLz4Block(
-    const uint8_t* src,
-    size_t srcSize,
-    size_t expectedUncompressedSize,
-    std::vector<uint8_t>& dst)
-{
-    dst.clear();
-    dst.reserve(expectedUncompressedSize);
-
-    size_t i = 0;
-    while (i < srcSize && dst.size() < expectedUncompressedSize) {
-        const uint8_t token = src[i++];
-        size_t litLen = static_cast<size_t>(token >> 4);
-        if (litLen == 15) {
-            while (i < srcSize) {
-                const uint8_t b = src[i++];
-                litLen += b;
-                if (b != 255) {
-                    break;
-                }
-            }
-        }
-
-        if (litLen > srcSize - i || dst.size() + litLen > expectedUncompressedSize) {
-            return false;
-        }
-        dst.insert(dst.end(), src + i, src + i + litLen);
-        i += litLen;
-
-        if (dst.size() >= expectedUncompressedSize || i >= srcSize) {
-            break;
-        }
-
-        if (srcSize - i < 2) {
-            return false;
-        }
-        const size_t matchOffset = static_cast<size_t>(src[i]) | (static_cast<size_t>(src[i + 1]) << 8);
-        i += 2;
-        if (matchOffset == 0 || matchOffset > dst.size()) {
-            return false;
-        }
-
-        size_t matchLen = static_cast<size_t>(token & 0x0F) + 4;
-        if ((token & 0x0F) == 15) {
-            while (i < srcSize) {
-                const uint8_t b = src[i++];
-                matchLen += b;
-                if (b != 255) {
-                    break;
-                }
-            }
-        }
-
-        if (dst.size() + matchLen > expectedUncompressedSize) {
-            return false;
-        }
-        const size_t copyStart = dst.size() - matchOffset;
-        for (size_t k = 0; k < matchLen; ++k) {
-            dst.push_back(dst[copyStart + k]);
-        }
-    }
-
-    return dst.size() == expectedUncompressedSize;
-}
 
 // ============================================================================
 // Quaternion & Matrix Math Helpers
@@ -245,619 +166,463 @@ void computeBoneDerivedFields(QVector<ModelBone>& bones)
 }
 
 // ============================================================================
-// Source 2 KV3 Binary v5 Parser (targeted m_modelSkeleton extraction)
+// Text KV3 Parser (for `resourceinfo.exe -b DATA -baremode` output)
 // ============================================================================
 
-struct RawParsedSkeleton {
+struct RawParsedData {
     QVector<QString> boneNames;
     QVector<int> parents;
     QVector<int> flags;
     QVector<std::array<float, 3>> positions;
     QVector<std::array<float, 4>> rotations;
+    QVector<ModelAnimGraph2Binding> animGraphs;
+    QVector<QString> nmSkeletonPaths;
 };
 
-class Kv3V5SkeletonReader {
+class Kv3TextSkeletonParser {
 public:
-    Core::Result<RawParsedSkeleton> parse(const uint8_t* blk, size_t blkSize)
+    explicit Kv3TextSkeletonParser(QStringView text) noexcept
+        : m_text(text)
+    {}
+
+    Core::Result<RawParsedData> parse()
     {
-        if (blkSize < 120) {
-            return Core::Result<RawParsedSkeleton>::failure(
+        skipWsAndComments();
+        if (!consumeChar(u'{')) {
+            return Core::Result<RawParsedData>::failure(
                 Core::Error::ErrorCode::InvalidFile,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 DATA block is truncated."),
-                QStringLiteral("DATA block size %1 < 120 bytes").arg(blkSize));
+                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "resourceinfo KV3 output does not start with an object."));
         }
 
-        // Magic: 05 33 56 4B ("KV3\x05")
-        if (blk[0] != 0x05 || blk[1] != 0x33 || blk[2] != 0x56 || blk[3] != 0x4B) {
-            return Core::Result<RawParsedSkeleton>::failure(
-                Core::Error::ErrorCode::NotSupported,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Unsupported KV3 binary version in DATA block."),
-                QStringLiteral("Magic bytes: %1 %2 %3 %4")
-                    .arg(blk[0], 2, 16, QLatin1Char('0'))
-                    .arg(blk[1], 2, 16, QLatin1Char('0'))
-                    .arg(blk[2], 2, 16, QLatin1Char('0'))
-                    .arg(blk[3], 2, 16, QLatin1Char('0')));
+        while (true) {
+            skipWsAndComments();
+            if (consumeChar(u'}')) {
+                break;
+            }
+            QString key;
+            if (!readKey(key) || !consumeChar(u'=')) {
+                return Core::Result<RawParsedData>::failure(
+                    Core::Error::ErrorCode::CorruptedData,
+                    QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Malformed root property in resourceinfo KV3 output."));
+            }
+
+            if (key == QLatin1String("m_modelSkeleton")) {
+                if (!parseModelSkeleton()) {
+                    return Core::Result<RawParsedData>::failure(
+                        Core::Error::ErrorCode::CorruptedData,
+                        QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Failed to parse m_modelSkeleton from resourceinfo KV3 output."));
+                }
+            } else if (key == QLatin1String("m_animGraph2Refs")) {
+                if (!parseAnimGraph2Refs()) {
+                    return Core::Result<RawParsedData>::failure(
+                        Core::Error::ErrorCode::CorruptedData,
+                        QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Failed to parse m_animGraph2Refs from resourceinfo KV3 output."));
+                }
+            } else if (key == QLatin1String("m_vecNmSkeletonRefs")) {
+                if (!readStringArray(m_data.nmSkeletonPaths)) {
+                    return Core::Result<RawParsedData>::failure(
+                        Core::Error::ErrorCode::CorruptedData,
+                        QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Failed to parse m_vecNmSkeletonRefs from resourceinfo KV3 output."));
+                }
+            } else {
+                if (!skipValue(0)) {
+                    return Core::Result<RawParsedData>::failure(
+                        Core::Error::ErrorCode::CorruptedData,
+                        QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Failed to skip property '%1' in resourceinfo KV3 output.").arg(key));
+                }
+            }
+
+            skipWsAndComments();
+            consumeChar(u',');
         }
 
-        uint32_t compMethod = 0;
-        uint32_t cBytes = 0;
-        uint32_t cInts = 0;
-        uint32_t cDbls = 0;
-        uint32_t typesSize = 0;
-        uint32_t buf0U = 0;
-        uint32_t buf0C = 0;
-        uint32_t buf1U = 0;
-        uint32_t buf1C = 0;
-        uint32_t b1Bytes = 0;
-        uint32_t b1Shorts = 0;
-        uint32_t b1Ints = 0;
-        uint32_t b1Dbls = 0;
-        uint32_t b1Objs = 0;
-
-        if (!readLe(blk, blkSize, 20, compMethod) ||
-            !readLe(blk, blkSize, 28, cBytes) ||
-            !readLe(blk, blkSize, 32, cInts) ||
-            !readLe(blk, blkSize, 36, cDbls) ||
-            !readLe(blk, blkSize, 40, typesSize) ||
-            !readLe(blk, blkSize, 72, buf0U) ||
-            !readLe(blk, blkSize, 76, buf0C) ||
-            !readLe(blk, blkSize, 80, buf1U) ||
-            !readLe(blk, blkSize, 84, buf1C) ||
-            !readLe(blk, blkSize, 88, b1Bytes) ||
-            !readLe(blk, blkSize, 92, b1Shorts) ||
-            !readLe(blk, blkSize, 96, b1Ints) ||
-            !readLe(blk, blkSize, 100, b1Dbls) ||
-            !readLe(blk, blkSize, 108, b1Objs)) {
-            return Core::Result<RawParsedSkeleton>::failure(
+        if (!m_foundSkeleton || m_data.boneNames.isEmpty()) {
+            return Core::Result<RawParsedData>::failure(
                 Core::Error::ErrorCode::InvalidFile,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Failed to read KV3 v5 header."));
+                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "No m_modelSkeleton found in resourceinfo KV3 output."));
         }
 
-        constexpr size_t kHeaderSize = 120;
-        if (compMethod == 0) {
-            if (static_cast<size_t>(buf0U) + static_cast<size_t>(buf1U) > blkSize - kHeaderSize) {
-                return Core::Result<RawParsedSkeleton>::failure(
-                    Core::Error::ErrorCode::CorruptedData,
-                    QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 v5 uncompressed payload exceeds block size."));
-            }
-            m_d0.assign(blk + kHeaderSize, blk + kHeaderSize + buf0U);
-            m_d1.assign(blk + kHeaderSize + buf0U, blk + kHeaderSize + buf0U + buf1U);
-        } else if (compMethod == 1) {
-            if (static_cast<size_t>(buf0C) + static_cast<size_t>(buf1C) > blkSize - kHeaderSize) {
-                return Core::Result<RawParsedSkeleton>::failure(
-                    Core::Error::ErrorCode::CorruptedData,
-                    QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 v5 LZ4 payload exceeds block size."));
-            }
-            if (!decompressLz4Block(blk + kHeaderSize, buf0C, buf0U, m_d0) ||
-                !decompressLz4Block(blk + kHeaderSize + buf0C, buf1C, buf1U, m_d1)) {
-                return Core::Result<RawParsedSkeleton>::failure(
-                    Core::Error::ErrorCode::CorruptedData,
-                    QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Failed to decompress KV3 v5 LZ4 DATA block."));
-            }
-        } else {
-            return Core::Result<RawParsedSkeleton>::failure(
-                Core::Error::ErrorCode::NotSupported,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Unsupported KV3 v5 compression method."),
-                QStringLiteral("compressionMethod=%1").arg(compMethod));
-        }
-
-        // Partition Buffer 0 (strings + auxiliary arrays)
-        const size_t p0Ints = (static_cast<size_t>(cBytes) + 3u) & ~size_t(3);
-        const size_t p0Dbls = (p0Ints + static_cast<size_t>(cInts) * 4u + 7u) & ~size_t(7);
-        if (p0Ints + static_cast<size_t>(cInts) * 4u > m_d0.size() ||
-            p0Dbls + static_cast<size_t>(cDbls) * 8u > m_d0.size() ||
-            cInts < 1) {
-            return Core::Result<RawParsedSkeleton>::failure(
-                Core::Error::ErrorCode::CorruptedData,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 v5 buffer 0 layout is invalid."));
-        }
-
-        uint32_t numStrings = 0;
-        readLe(m_d0.data(), m_d0.size(), p0Ints, numStrings);
-        m_strings.reserve(static_cast<qsizetype>(numStrings));
-        size_t sPos = 0;
-        for (uint32_t s = 0; s < numStrings; ++s) {
-            const void* nul = std::memchr(m_d0.data() + sPos, 0, cBytes - sPos);
-            if (!nul) {
-                return Core::Result<RawParsedSkeleton>::failure(
-                    Core::Error::ErrorCode::CorruptedData,
-                    QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 v5 string table is truncated."));
-            }
-            const size_t endPos = static_cast<const uint8_t*>(nul) - m_d0.data();
-            m_strings.push_back(QString::fromUtf8(
-                reinterpret_cast<const char*>(m_d0.data() + sPos),
-                static_cast<qsizetype>(endPos - sPos)));
-            sPos = endPos + 1;
-        }
-
-        m_auxBytes = m_d0.data() + sPos;
-        m_auxBytesEnd = m_d0.data() + cBytes;
-        m_auxInts = m_d0.data() + p0Ints + 4;
-        m_auxIntsEnd = m_d0.data() + p0Ints + static_cast<size_t>(cInts) * 4u;
-        m_auxDbls = m_d0.data() + p0Dbls;
-        m_auxDblsEnd = m_d0.data() + p0Dbls + static_cast<size_t>(cDbls) * 8u;
-
-        // Partition Buffer 1 (main object/value/type streams)
-        size_t pos = 0;
-        const size_t objBytes = static_cast<size_t>(b1Objs) * 4u;
-        if (pos + objBytes > m_d1.size()) {
-            return invalidLayout();
-        }
-        m_objCounts = m_d1.data() + pos;
-        m_objCountsEnd = m_d1.data() + pos + objBytes;
-        pos += objBytes;
-
-        if (pos + b1Bytes > m_d1.size()) {
-            return invalidLayout();
-        }
-        m_b1Bytes = m_d1.data() + pos;
-        m_b1BytesEnd = m_d1.data() + pos + b1Bytes;
-        pos += b1Bytes;
-
-        if (b1Shorts > 0) {
-            pos = (pos + 1u) & ~size_t(1);
-            const size_t shortBytes = static_cast<size_t>(b1Shorts) * 2u;
-            if (pos + shortBytes > m_d1.size()) {
-                return invalidLayout();
-            }
-            m_b1Shorts = m_d1.data() + pos;
-            m_b1ShortsEnd = m_d1.data() + pos + shortBytes;
-            pos += shortBytes;
-        }
-
-        if (b1Ints > 0) {
-            pos = (pos + 3u) & ~size_t(3);
-            const size_t intBytes = static_cast<size_t>(b1Ints) * 4u;
-            if (pos + intBytes > m_d1.size()) {
-                return invalidLayout();
-            }
-            m_b1Ints = m_d1.data() + pos;
-            m_b1IntsEnd = m_d1.data() + pos + intBytes;
-            pos += intBytes;
-        }
-
-        if (b1Dbls > 0) {
-            pos = (pos + 7u) & ~size_t(7);
-            const size_t dblBytes = static_cast<size_t>(b1Dbls) * 8u;
-            if (pos + dblBytes > m_d1.size()) {
-                return invalidLayout();
-            }
-            m_b1Dbls = m_d1.data() + pos;
-            m_b1DblsEnd = m_d1.data() + pos + dblBytes;
-            pos += dblBytes;
-        }
-
-        if (pos + typesSize + 4u > m_d1.size()) {
-            return invalidLayout();
-        }
-        m_types = m_d1.data() + pos;
-        m_typesEnd = m_d1.data() + pos + typesSize;
-        const uint8_t* trailer = m_d1.data() + pos + typesSize;
-        if (trailer[0] != 0x00 || trailer[1] != 0xDD || trailer[2] != 0xEE || trailer[3] != 0xFF) {
-            return Core::Result<RawParsedSkeleton>::failure(
-                Core::Error::ErrorCode::CorruptedData,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 v5 trailer signature mismatch."));
-        }
-
-        uint8_t rootType = 0;
-        if (!readType(rootType) || rootType != 9) {
-            return Core::Result<RawParsedSkeleton>::failure(
-                Core::Error::ErrorCode::InvalidFile,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 DATA root is not an object."));
-        }
-
-        if (!parseRootObject()) {
-            return Core::Result<RawParsedSkeleton>::failure(
-                Core::Error::ErrorCode::CorruptedData,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Failed to parse m_modelSkeleton from KV3 DATA block."));
-        }
-
-        if (!m_foundSkeleton || m_skeleton.boneNames.isEmpty()) {
-            return Core::Result<RawParsedSkeleton>::failure(
-                Core::Error::ErrorCode::InvalidFile,
-                QCoreApplication::translate("Cs2CharacterSkeletonLoader", "No m_modelSkeleton found in CS2 vmdl_c DATA block."));
-        }
-
-        return Core::Result<RawParsedSkeleton>::success(std::move(m_skeleton));
+        return Core::Result<RawParsedData>::success(std::move(m_data));
     }
 
 private:
-    static Core::Result<RawParsedSkeleton> invalidLayout()
-    {
-        return Core::Result<RawParsedSkeleton>::failure(
-            Core::Error::ErrorCode::CorruptedData,
-            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "KV3 v5 buffer 1 layout is invalid."));
-    }
+    bool atEnd() const noexcept { return m_pos >= m_text.size(); }
 
-    bool readType(uint8_t& outType) noexcept
+    QChar peek() const noexcept { return atEnd() ? QChar() : m_text[m_pos]; }
+
+    void skipWsAndComments() noexcept
     {
-        if (m_types >= m_typesEnd) {
-            return false;
-        }
-        uint8_t t = *m_types++;
-        if (t & 0x80) {
-            t &= 0x7F;
-            if (m_types >= m_typesEnd) {
-                return false;
+        while (!atEnd()) {
+            const QChar ch = m_text[m_pos];
+            if (ch.isSpace()) {
+                ++m_pos;
+                continue;
             }
-            ++m_types; // skip flags byte
-        }
-        outType = t;
-        return true;
-    }
-
-    bool readObjCount(uint32_t& out) noexcept
-    {
-        if (m_objCountsEnd - m_objCounts < 4) {
-            return false;
-        }
-        std::memcpy(&out, m_objCounts, 4);
-        m_objCounts += 4;
-        return true;
-    }
-
-    bool readU8(bool aux, uint8_t& out) noexcept
-    {
-        const uint8_t*& ptr = aux ? m_auxBytes : m_b1Bytes;
-        const uint8_t* end = aux ? m_auxBytesEnd : m_b1BytesEnd;
-        if (ptr >= end) {
-            return false;
-        }
-        out = *ptr++;
-        return true;
-    }
-
-    bool readU16(bool aux, uint16_t& out) noexcept
-    {
-        if (aux) {
-            return false;
-        }
-        if (m_b1ShortsEnd - m_b1Shorts < 2) {
-            return false;
-        }
-        std::memcpy(&out, m_b1Shorts, 2);
-        m_b1Shorts += 2;
-        return true;
-    }
-
-    template <typename T>
-    bool read4(bool aux, T& out) noexcept
-    {
-        static_assert(sizeof(T) == 4);
-        const uint8_t*& ptr = aux ? m_auxInts : m_b1Ints;
-        const uint8_t* end = aux ? m_auxIntsEnd : m_b1IntsEnd;
-        if (end - ptr < 4) {
-            return false;
-        }
-        std::memcpy(&out, ptr, 4);
-        ptr += 4;
-        return true;
-    }
-
-    template <typename T>
-    bool read8(bool aux, T& out) noexcept
-    {
-        static_assert(sizeof(T) == 8);
-        const uint8_t*& ptr = aux ? m_auxDbls : m_b1Dbls;
-        const uint8_t* end = aux ? m_auxDblsEnd : m_b1DblsEnd;
-        if (end - ptr < 8) {
-            return false;
-        }
-        std::memcpy(&out, ptr, 8);
-        ptr += 8;
-        return true;
-    }
-
-    bool readString(bool aux, QString& out)
-    {
-        int32_t idx = -1;
-        if (!read4(aux, idx)) {
-            return false;
-        }
-        if (idx < 0) {
-            out.clear();
-            return true;
-        }
-        if (idx >= m_strings.size()) {
-            return false;
-        }
-        out = m_strings[idx];
-        return true;
-    }
-
-    bool readNumberAsDouble(uint8_t type, bool aux, double& out) noexcept
-    {
-        switch (type) {
-        case 3: { int64_t v = 0; if (!read8(aux, v)) return false; out = static_cast<double>(v); return true; }
-        case 4: { uint64_t v = 0; if (!read8(aux, v)) return false; out = static_cast<double>(v); return true; }
-        case 5: { double v = 0.0; if (!read8(aux, v)) return false; out = v; return true; }
-        case 11: { int32_t v = 0; if (!read4(aux, v)) return false; out = static_cast<double>(v); return true; }
-        case 12: { uint32_t v = 0; if (!read4(aux, v)) return false; out = static_cast<double>(v); return true; }
-        case 15: out = 0.0; return true;
-        case 16: out = 1.0; return true;
-        case 17: out = 0.0; return true;
-        case 18: out = 1.0; return true;
-        case 19: { float v = 0.0f; if (!read4(aux, v)) return false; out = static_cast<double>(v); return true; }
-        case 20: { uint16_t u = 0; if (!readU16(aux, u)) return false; out = static_cast<double>(static_cast<int16_t>(u)); return true; }
-        case 21: { uint16_t u = 0; if (!readU16(aux, u)) return false; out = static_cast<double>(u); return true; }
-        case 23: { uint8_t b = 0; if (!readU8(aux, b)) return false; out = static_cast<double>(b); return true; }
-        default: return false;
-        }
-    }
-
-    bool skipValue(uint8_t type, bool aux, int depth)
-    {
-        if (depth > 64) {
-            return false;
-        }
-        switch (type) {
-        case 1: return true; // NULL
-        case 2: { uint8_t b = 0; return readU8(false, b); }
-        case 3:
-        case 4:
-        case 5: { uint64_t v = 0; return read8(aux, v); }
-        case 6: { int32_t idx = 0; return read4(aux, idx); }
-        case 8: { // ARRAY
-            uint32_t cnt = 0;
-            if (!read4(false, cnt)) return false;
-            for (uint32_t i = 0; i < cnt; ++i) {
-                uint8_t et = 0;
-                if (!readType(et) || !skipValue(et, aux, depth + 1)) return false;
+            if (ch == u'/' && m_pos + 1 < m_text.size()) {
+                const QChar next = m_text[m_pos + 1];
+                if (next == u'/') {
+                    m_pos += 2;
+                    while (!atEnd() && m_text[m_pos] != u'\n') {
+                        ++m_pos;
+                    }
+                    continue;
+                }
+                if (next == u'*') {
+                    m_pos += 2;
+                    while (m_pos + 1 < m_text.size() &&
+                           !(m_text[m_pos] == u'*' && m_text[m_pos + 1] == u'/')) {
+                        ++m_pos;
+                    }
+                    m_pos = (m_pos + 1 < m_text.size()) ? (m_pos + 2) : m_text.size();
+                    continue;
+                }
             }
-            return true;
-        }
-        case 9: { // OBJECT
-            uint32_t cnt = 0;
-            if (!readObjCount(cnt)) return false;
-            for (uint32_t i = 0; i < cnt; ++i) {
-                int32_t kIdx = 0;
-                uint8_t et = 0;
-                if (!read4(false, kIdx) || !readType(et) || !skipValue(et, false, depth + 1)) return false;
+            if (m_text.mid(m_pos, 4) == QLatin1String("<!--")) {
+                const qsizetype endIdx = m_text.indexOf(QLatin1String("-->"), m_pos + 4);
+                m_pos = (endIdx >= 0) ? (endIdx + 3) : m_text.size();
+                continue;
             }
-            return true;
-        }
-        case 10: { // ARRAY_TYPED
-            uint32_t cnt = 0;
-            uint8_t et = 0;
-            if (!read4(false, cnt) || !readType(et)) return false;
-            for (uint32_t i = 0; i < cnt; ++i) {
-                if (!skipValue(et, aux, depth + 1)) return false;
-            }
-            return true;
-        }
-        case 11:
-        case 12:
-        case 19: { uint32_t v = 0; return read4(aux, v); }
-        case 13:
-        case 14:
-        case 15:
-        case 16:
-        case 17:
-        case 18: return true;
-        case 20:
-        case 21: { uint16_t v = 0; return readU16(aux, v); }
-        case 23: { uint8_t b = 0; return readU8(aux, b); }
-        case 24: { // ARRAY_TYPE_BYTE_LENGTH
-            uint8_t cnt = 0;
-            uint8_t et = 0;
-            if (!readU8(false, cnt) || !readType(et)) return false;
-            for (uint8_t i = 0; i < cnt; ++i) {
-                if (!skipValue(et, false, depth + 1)) return false;
-            }
-            return true;
-        }
-        case 25: { // ARRAY_TYPE_AUXILIARY_BUFFER
-            uint8_t cnt = 0;
-            uint8_t et = 0;
-            if (!readU8(false, cnt) || !readType(et)) return false;
-            for (uint8_t i = 0; i < cnt; ++i) {
-                if (!skipValue(et, true, depth + 1)) return false;
-            }
-            return true;
-        }
-        default:
-            return false;
+            break;
         }
     }
 
-    bool readArrayHeader(uint8_t containerType, bool parentAux, uint32_t& outCount, bool& outElemAux, uint8_t& outUniformElemType, bool& outIsUniform) noexcept
+    bool consumeChar(QChar expected) noexcept
     {
-        outIsUniform = false;
-        outUniformElemType = 0;
-        if (containerType == 8) {
-            outElemAux = parentAux;
-            return read4(false, outCount);
-        }
-        if (containerType == 10) {
-            outElemAux = parentAux;
-            outIsUniform = true;
-            return read4(false, outCount) && readType(outUniformElemType);
-        }
-        if (containerType == 24) {
-            uint8_t c = 0;
-            if (!readU8(false, c) || !readType(outUniformElemType)) return false;
-            outCount = c;
-            outElemAux = false;
-            outIsUniform = true;
-            return true;
-        }
-        if (containerType == 25) {
-            uint8_t c = 0;
-            if (!readU8(false, c) || !readType(outUniformElemType)) return false;
-            outCount = c;
-            outElemAux = true;
-            outIsUniform = true;
+        skipWsAndComments();
+        if (!atEnd() && m_text[m_pos] == expected) {
+            ++m_pos;
             return true;
         }
         return false;
     }
 
-    bool readStringArray(uint8_t containerType, QVector<QString>& out)
+    bool readQuotedString(QString& out)
     {
-        uint32_t cnt = 0;
-        bool elemAux = false;
-        uint8_t uniformType = 0;
-        bool isUniform = false;
-        if (!readArrayHeader(containerType, false, cnt, elemAux, uniformType, isUniform)) {
+        skipWsAndComments();
+        if (atEnd() || m_text[m_pos] != u'"') {
+            return false;
+        }
+        ++m_pos;
+        out.clear();
+        while (!atEnd()) {
+            const QChar ch = m_text[m_pos++];
+            if (ch == u'"') {
+                return true;
+            }
+            if (ch == u'\\') {
+                if (atEnd()) {
+                    return false;
+                }
+                const QChar esc = m_text[m_pos++];
+                switch (esc.unicode()) {
+                case u'n': out.append(u'\n'); break;
+                case u'r': out.append(u'\r'); break;
+                case u't': out.append(u'\t'); break;
+                case u'\\': out.append(u'\\'); break;
+                case u'"': out.append(u'"'); break;
+                default: out.append(esc); break;
+                }
+            } else {
+                out.append(ch);
+            }
+        }
+        return false;
+    }
+
+    // Reads either `"string"` or `<tag>:"string"` (e.g. `resource:"..."`).
+    bool readPossiblyTaggedString(QString& out)
+    {
+        skipWsAndComments();
+        if (atEnd()) {
+            return false;
+        }
+        if (m_text[m_pos] == u'"') {
+            return readQuotedString(out);
+        }
+        const qsizetype saved = m_pos;
+        while (!atEnd() && (m_text[m_pos].isLetterOrNumber() || m_text[m_pos] == u'_')) {
+            ++m_pos;
+        }
+        if (!atEnd() && m_text[m_pos] == u':') {
+            ++m_pos;
+            return readQuotedString(out);
+        }
+        m_pos = saved;
+        return false;
+    }
+
+    bool readIdentifier(QString& out)
+    {
+        skipWsAndComments();
+        const qsizetype start = m_pos;
+        while (!atEnd()) {
+            const QChar ch = m_text[m_pos];
+            if (ch.isLetterOrNumber() || ch == u'_' || ch == u'-' || ch == u'.' || ch == u'+') {
+                ++m_pos;
+            } else {
+                break;
+            }
+        }
+        if (m_pos == start) {
+            return false;
+        }
+        out = m_text.mid(start, m_pos - start).toString();
+        return true;
+    }
+
+    bool readKey(QString& out)
+    {
+        skipWsAndComments();
+        if (atEnd()) {
+            return false;
+        }
+        if (m_text[m_pos] == u'"') {
+            return readQuotedString(out);
+        }
+        return readIdentifier(out);
+    }
+
+    bool readNumber(double& out)
+    {
+        QString token;
+        if (!readIdentifier(token)) {
+            return false;
+        }
+        bool ok = false;
+        out = token.toDouble(&ok);
+        return ok;
+    }
+
+    bool skipBinaryBlob() noexcept
+    {
+        // KV3 binary blobs are `#\[ hex bytes \]`
+        if (!consumeChar(u'#') || !consumeChar(u'[')) {
+            return false;
+        }
+        while (!atEnd() && m_text[m_pos] != u']') {
+            ++m_pos;
+        }
+        if (atEnd()) {
+            return false;
+        }
+        ++m_pos;
+        return true;
+    }
+
+    bool skipValue(int depth)
+    {
+        if (depth > 64) {
+            return false;
+        }
+        skipWsAndComments();
+        if (atEnd()) {
+            return false;
+        }
+        const QChar ch = m_text[m_pos];
+        if (ch == u'{') {
+            ++m_pos;
+            while (true) {
+                skipWsAndComments();
+                if (consumeChar(u'}')) {
+                    return true;
+                }
+                QString dummyKey;
+                if (!readKey(dummyKey) || !consumeChar(u'=') || !skipValue(depth + 1)) {
+                    return false;
+                }
+                skipWsAndComments();
+                consumeChar(u',');
+            }
+        }
+        if (ch == u'[') {
+            ++m_pos;
+            while (true) {
+                skipWsAndComments();
+                if (consumeChar(u']')) {
+                    return true;
+                }
+                if (!skipValue(depth + 1)) {
+                    return false;
+                }
+                skipWsAndComments();
+                consumeChar(u',');
+            }
+        }
+        if (ch == u'"') {
+            QString dummy;
+            return readQuotedString(dummy);
+        }
+        if (ch == u'#') {
+            return skipBinaryBlob();
+        }
+        // Tagged string (e.g. `resource:"..."`) or scalar token (number, bool, null)
+        QString token;
+        if (!readIdentifier(token)) {
+            return false;
+        }
+        if (!atEnd() && m_text[m_pos] == u':') {
+            ++m_pos;
+            return skipValue(depth + 1);
+        }
+        return true;
+    }
+
+    bool readStringArray(QVector<QString>& out)
+    {
+        if (!consumeChar(u'[')) {
             return false;
         }
         out.clear();
-        out.reserve(static_cast<qsizetype>(cnt));
-        for (uint32_t i = 0; i < cnt; ++i) {
-            uint8_t et = uniformType;
-            if (!isUniform && !readType(et)) return false;
-            if (et != 6) return false;
+        while (true) {
+            skipWsAndComments();
+            if (consumeChar(u']')) {
+                return true;
+            }
             QString s;
-            if (!readString(elemAux, s)) return false;
+            if (!readPossiblyTaggedString(s)) {
+                return false;
+            }
             out.push_back(std::move(s));
+            skipWsAndComments();
+            consumeChar(u',');
         }
-        return true;
     }
 
-    bool readIntArray(uint8_t containerType, QVector<int>& out)
+    bool readIntArray(QVector<int>& out)
     {
-        uint32_t cnt = 0;
-        bool elemAux = false;
-        uint8_t uniformType = 0;
-        bool isUniform = false;
-        if (!readArrayHeader(containerType, false, cnt, elemAux, uniformType, isUniform)) {
+        if (!consumeChar(u'[')) {
             return false;
         }
         out.clear();
-        out.reserve(static_cast<qsizetype>(cnt));
-        for (uint32_t i = 0; i < cnt; ++i) {
-            uint8_t et = uniformType;
-            if (!isUniform && !readType(et)) return false;
+        while (true) {
+            skipWsAndComments();
+            if (consumeChar(u']')) {
+                return true;
+            }
             double v = 0.0;
-            if (!readNumberAsDouble(et, elemAux, v)) return false;
+            if (!readNumber(v)) {
+                return false;
+            }
             out.push_back(static_cast<int>(std::llround(v)));
+            skipWsAndComments();
+            consumeChar(u',');
         }
-        return true;
     }
 
     template <size_t N>
-    bool readFixedFloatArray(uint8_t containerType, bool parentAux, std::array<float, N>& out)
+    bool readVecArray(QVector<std::array<float, N>>& out)
     {
-        uint32_t cnt = 0;
-        bool elemAux = false;
-        uint8_t uniformType = 0;
-        bool isUniform = false;
-        if (!readArrayHeader(containerType, parentAux, cnt, elemAux, uniformType, isUniform) || cnt != N) {
-            return false;
-        }
-        for (size_t i = 0; i < N; ++i) {
-            uint8_t et = uniformType;
-            if (!isUniform && !readType(et)) return false;
-            double v = 0.0;
-            if (!readNumberAsDouble(et, elemAux, v)) return false;
-            out[i] = static_cast<float>(v);
-        }
-        return true;
-    }
-
-    template <size_t N>
-    bool readVecArray(uint8_t containerType, QVector<std::array<float, N>>& out)
-    {
-        uint32_t cnt = 0;
-        bool elemAux = false;
-        uint8_t uniformType = 0;
-        bool isUniform = false;
-        if (!readArrayHeader(containerType, false, cnt, elemAux, uniformType, isUniform)) {
+        if (!consumeChar(u'[')) {
             return false;
         }
         out.clear();
-        out.reserve(static_cast<qsizetype>(cnt));
-        for (uint32_t i = 0; i < cnt; ++i) {
-            uint8_t et = uniformType;
-            if (!isUniform && !readType(et)) return false;
+        while (true) {
+            skipWsAndComments();
+            if (consumeChar(u']')) {
+                return true;
+            }
+            if (!consumeChar(u'[')) {
+                return false;
+            }
             std::array<float, N> vec{};
-            if (!readFixedFloatArray<N>(et, elemAux, vec)) return false;
+            for (size_t i = 0; i < N; ++i) {
+                double v = 0.0;
+                if (!readNumber(v)) {
+                    return false;
+                }
+                vec[i] = static_cast<float>(v);
+                skipWsAndComments();
+                consumeChar(u',');
+            }
+            if (!consumeChar(u']')) {
+                return false;
+            }
             out.push_back(vec);
+            skipWsAndComments();
+            consumeChar(u',');
         }
-        return true;
     }
 
-    bool parseSkeletonObject()
+    bool parseModelSkeleton()
     {
-        uint32_t memberCount = 0;
-        if (!readObjCount(memberCount)) {
+        if (!consumeChar(u'{')) {
             return false;
         }
-        for (uint32_t i = 0; i < memberCount; ++i) {
+        while (true) {
+            skipWsAndComments();
+            if (consumeChar(u'}')) {
+                break;
+            }
             QString key;
-            uint8_t et = 0;
-            if (!readString(false, key) || !readType(et)) {
+            if (!readKey(key) || !consumeChar(u'=')) {
                 return false;
             }
             if (key == QLatin1String("m_boneName")) {
-                if (!readStringArray(et, m_skeleton.boneNames)) return false;
+                if (!readStringArray(m_data.boneNames)) return false;
             } else if (key == QLatin1String("m_nParent")) {
-                if (!readIntArray(et, m_skeleton.parents)) return false;
+                if (!readIntArray(m_data.parents)) return false;
             } else if (key == QLatin1String("m_nFlag")) {
-                if (!readIntArray(et, m_skeleton.flags)) return false;
+                if (!readIntArray(m_data.flags)) return false;
             } else if (key == QLatin1String("m_bonePosParent")) {
-                if (!readVecArray<3>(et, m_skeleton.positions)) return false;
+                if (!readVecArray<3>(m_data.positions)) return false;
             } else if (key == QLatin1String("m_boneRotParent")) {
-                if (!readVecArray<4>(et, m_skeleton.rotations)) return false;
+                if (!readVecArray<4>(m_data.rotations)) return false;
             } else {
-                if (!skipValue(et, false, 1)) return false;
+                if (!skipValue(1)) return false;
             }
+            skipWsAndComments();
+            consumeChar(u',');
         }
         m_foundSkeleton = true;
         return true;
     }
 
-    bool parseRootObject()
+    bool parseAnimGraph2Refs()
     {
-        uint32_t memberCount = 0;
-        if (!readObjCount(memberCount)) {
+        if (!consumeChar(u'[')) {
             return false;
         }
-        for (uint32_t i = 0; i < memberCount; ++i) {
-            QString key;
-            uint8_t et = 0;
-            if (!readString(false, key) || !readType(et)) {
+        m_data.animGraphs.clear();
+        while (true) {
+            skipWsAndComments();
+            if (consumeChar(u']')) {
+                return true;
+            }
+            if (!consumeChar(u'{')) {
                 return false;
             }
-            if (key == QLatin1String("m_modelSkeleton") && et == 9) {
-                if (!parseSkeletonObject()) {
+            ModelAnimGraph2Binding binding;
+            while (true) {
+                skipWsAndComments();
+                if (consumeChar(u'}')) {
+                    break;
+                }
+                QString key;
+                if (!readKey(key) || !consumeChar(u'=')) {
                     return false;
                 }
-            } else {
-                if (!skipValue(et, false, 1)) {
-                    return false;
+                if (key == QLatin1String("m_sIdentifier")) {
+                    if (!readPossiblyTaggedString(binding.identifier)) return false;
+                } else if (key == QLatin1String("m_hGraph")) {
+                    if (!readPossiblyTaggedString(binding.graphPath)) return false;
+                } else {
+                    if (!skipValue(2)) return false;
                 }
+                skipWsAndComments();
+                consumeChar(u',');
             }
+            if (!binding.graphPath.isEmpty()) {
+                m_data.animGraphs.push_back(std::move(binding));
+            }
+            skipWsAndComments();
+            consumeChar(u',');
         }
-        return true;
     }
 
-    std::vector<uint8_t> m_d0;
-    std::vector<uint8_t> m_d1;
-    QVector<QString> m_strings;
-
-    const uint8_t* m_auxBytes = nullptr;
-    const uint8_t* m_auxBytesEnd = nullptr;
-    const uint8_t* m_auxInts = nullptr;
-    const uint8_t* m_auxIntsEnd = nullptr;
-    const uint8_t* m_auxDbls = nullptr;
-    const uint8_t* m_auxDblsEnd = nullptr;
-
-    const uint8_t* m_objCounts = nullptr;
-    const uint8_t* m_objCountsEnd = nullptr;
-    const uint8_t* m_b1Bytes = nullptr;
-    const uint8_t* m_b1BytesEnd = nullptr;
-    const uint8_t* m_b1Shorts = nullptr;
-    const uint8_t* m_b1ShortsEnd = nullptr;
-    const uint8_t* m_b1Ints = nullptr;
-    const uint8_t* m_b1IntsEnd = nullptr;
-    const uint8_t* m_b1Dbls = nullptr;
-    const uint8_t* m_b1DblsEnd = nullptr;
-    const uint8_t* m_types = nullptr;
-    const uint8_t* m_typesEnd = nullptr;
-
+    QStringView m_text;
+    qsizetype m_pos = 0;
     bool m_foundSkeleton = false;
-    RawParsedSkeleton m_skeleton;
+    RawParsedData m_data;
 };
 
 } // namespace
@@ -1058,71 +823,24 @@ QVector<ModelNmSkeletonBinding> Cs2CharacterSkeletonLoader::officialNmSkeletons(
 // Public Loader Entry Points
 // ============================================================================
 
-Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::parseVmdlC(
-    QByteArrayView vmdlCBytes,
+Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::parseKv3DataText(
+    QStringView kv3Text,
     const QString& sourceLabel)
 {
-    const auto* data = reinterpret_cast<const uint8_t*>(vmdlCBytes.data());
-    const size_t size = static_cast<size_t>(vmdlCBytes.size());
-
-    if (size < 16) {
+    if (kv3Text.trimmed().isEmpty()) {
         return Core::Result<Cs2OfficialSkeleton>::failure(
             Core::Error::ErrorCode::InvalidFile,
-            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "CS2 vmdl_c file is too small."),
+            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "resourceinfo KV3 DATA output is empty."),
             sourceLabel);
     }
 
-    uint32_t fileSize = 0;
-    uint16_t hdrVer = 0;
-    uint16_t resVer = 0;
-    uint32_t blockOff = 0;
-    uint32_t blockCnt = 0;
-    readLe(data, size, 0, fileSize);
-    readLe(data, size, 4, hdrVer);
-    readLe(data, size, 6, resVer);
-    readLe(data, size, 8, blockOff);
-    readLe(data, size, 12, blockCnt);
-    Q_UNUSED(fileSize);
-    Q_UNUSED(hdrVer);
-    Q_UNUSED(resVer);
-
-    const size_t tableStart = 8u + static_cast<size_t>(blockOff);
-    if (blockCnt == 0 || tableStart > size || static_cast<size_t>(blockCnt) * 12u > size - tableStart) {
-        return Core::Result<Cs2OfficialSkeleton>::failure(
-            Core::Error::ErrorCode::InvalidFile,
-            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Invalid Source 2 resource block table in vmdl_c."),
-            sourceLabel);
-    }
-
-    size_t dataBlockAbs = 0;
-    uint32_t dataBlockSize = 0;
-    bool foundData = false;
-    for (uint32_t i = 0; i < blockCnt; ++i) {
-        const size_t entryPos = tableStart + static_cast<size_t>(i) * 12u;
-        if (std::memcmp(data + entryPos, "DATA", 4) == 0) {
-            uint32_t relOff = 0;
-            readLe(data, size, entryPos + 4u, relOff);
-            readLe(data, size, entryPos + 8u, dataBlockSize);
-            dataBlockAbs = entryPos + 4u + static_cast<size_t>(relOff);
-            foundData = true;
-            break;
-        }
-    }
-
-    if (!foundData || dataBlockAbs > size || dataBlockSize > size - dataBlockAbs) {
-        return Core::Result<Cs2OfficialSkeleton>::failure(
-            Core::Error::ErrorCode::InvalidFile,
-            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "Missing or out-of-bounds DATA block in CS2 vmdl_c."),
-            sourceLabel);
-    }
-
-    Kv3V5SkeletonReader reader;
-    auto parsedRes = reader.parse(data + dataBlockAbs, dataBlockSize);
+    Kv3TextSkeletonParser parser(kv3Text);
+    auto parsedRes = parser.parse();
     if (!parsedRes.isSuccess()) {
         return Core::Result<Cs2OfficialSkeleton>::failure(parsedRes.error());
     }
 
-    const RawParsedSkeleton& raw = parsedRes.value();
+    const RawParsedData& raw = parsedRes.value();
     const qsizetype rawCount = raw.boneNames.size();
     if (raw.parents.size() != rawCount ||
         raw.positions.size() != rawCount ||
@@ -1200,39 +918,49 @@ Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::parseVmdlC(
 
     computeBoneDerivedFields(out.bones);
     out.constraints = officialConstraints();
-    out.animGraphs = officialAnimGraphs();
-    out.nmSkeletons = officialNmSkeletons();
+    out.animGraphs = raw.animGraphs.isEmpty() ? officialAnimGraphs() : raw.animGraphs;
+
+    for (const QString& skelPath : raw.nmSkeletonPaths) {
+        if (skelPath.contains(QLatin1String("worldmodel"), Qt::CaseInsensitive)) {
+            out.nmSkeletons.push_back({skelPath, false});
+            break;
+        }
+    }
+    if (out.nmSkeletons.isEmpty()) {
+        out.nmSkeletons = officialNmSkeletons();
+    }
 
     return Core::Result<Cs2OfficialSkeleton>::success(std::move(out));
 }
 
-Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::loadFromVpk(
-    const Core::Path::FilesystemPath& pak01DirVpkPath,
-    Domain::Package::PackArchivePool* archivePool,
-    const Core::Async::CancellationToken& token)
+Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::loadFromCs2BaseDir(
+    const Core::Path::FilesystemPath& cs2BaseDir,
+    const Core::Async::CancellationToken& token,
+    Core::Logging::TaskLoggingContext* taskCtx)
 {
     if (token.isCancelled()) {
         return Core::Result<Cs2OfficialSkeleton>::cancelled();
     }
-    if (pak01DirVpkPath.isEmpty()) {
+    if (cs2BaseDir.isEmpty()) {
         return Core::Result<Cs2OfficialSkeleton>::failure(
             Core::Error::ErrorCode::InvalidPath,
-            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "CS2 pak01_dir.vpk path is empty."));
+            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "CS2 installation directory path is empty."));
     }
 
-    std::shared_ptr<Domain::Package::PackArchive> archive;
-    if (archivePool != nullptr) {
-        auto poolRes = archivePool->getOrOpen(pak01DirVpkPath, token);
-        if (!poolRes.isSuccess()) {
-            return Core::Result<Cs2OfficialSkeleton>::failure(poolRes.error());
-        }
-        archive = poolRes.value();
-    } else {
-        auto openRes = Domain::Package::PackArchive::open(pak01DirVpkPath, token);
-        if (!openRes.isSuccess()) {
-            return Core::Result<Cs2OfficialSkeleton>::failure(openRes.error());
-        }
-        archive = std::make_shared<Domain::Package::PackArchive>(std::move(openRes.value()));
+    const Core::Path::FilesystemPath resourceInfoExe = Domain::Tool::Cs2PathLayout::resourceInfoExecutable(cs2BaseDir);
+    if (!resourceInfoExe.exists()) {
+        return Core::Result<Cs2OfficialSkeleton>::failure(
+            Core::Error::ErrorCode::FileNotFound,
+            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "CS2 resourceinfo.exe was not found in the CS2 installation directory."),
+            resourceInfoExe.toString());
+    }
+
+    const Core::Path::FilesystemPath cs2GameDir = Domain::Tool::Cs2PathLayout::gameDirectory(cs2BaseDir);
+    if (!cs2GameDir.exists()) {
+        return Core::Result<Cs2OfficialSkeleton>::failure(
+            Core::Error::ErrorCode::FileNotFound,
+            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "CS2 game/csgo directory was not found."),
+            cs2GameDir.toString());
     }
 
     static const QStringList kCandidateEntries = {
@@ -1248,61 +976,77 @@ Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::loadFromVpk(
         if (token.isCancelled()) {
             return Core::Result<Cs2OfficialSkeleton>::cancelled();
         }
-        auto hasRes = archive->hasEntry(entry, token);
-        if (!hasRes.isSuccess() || !hasRes.value()) {
+
+        const QStringList args = {
+            QStringLiteral("-game"),
+            QDir::toNativeSeparators(cs2GameDir.toString()),
+            QStringLiteral("-i"),
+            entry,
+            QStringLiteral("-b"),
+            QStringLiteral("DATA"),
+            QStringLiteral("-baremode"),
+        };
+
+        std::shared_ptr<Core::Logging::TaskLoggingContext> childTask;
+        if (taskCtx != nullptr) {
+            const QString cmdLine = QStringLiteral("%1 %2").arg(resourceInfoExe.toString(), args.join(QLatin1Char(' ')));
+            childTask = taskCtx->createToolSubTask(cmdLine);
+        }
+
+        Core::Process::ProcessOptions procOptions;
+        procOptions.arguments = args;
+        procOptions.workingDirectory = cs2GameDir.toString();
+        procOptions.timeout = 15000;
+        procOptions.cancellationToken = token;
+        if (childTask) {
+            procOptions.onStdErrLine = [childTask](const QString& line) {
+                childTask->logExternalToolOutput(line, Core::Logging::LogLevel::Warning);
+            };
+        }
+
+        const auto procResult = Core::Process::ProcessRunner::run(resourceInfoExe.toString(), args, procOptions);
+        if (procResult.isCancelled() || token.isCancelled()) {
+            if (childTask) {
+                childTask->cancelToolSubTask(
+                    QCoreApplication::translate("Cs2CharacterSkeletonLoader", "resourceinfo cancelled"));
+            }
+            return Core::Result<Cs2OfficialSkeleton>::cancelled();
+        }
+
+        if (!procResult.isSuccess()) {
+            lastFailureDetails = procResult.toError().details();
+            if (lastFailureDetails.isEmpty()) {
+                lastFailureDetails = procResult.errorMessage;
+            }
+            if (childTask) {
+                childTask->failToolSubTask(lastFailureDetails);
+            }
             continue;
         }
-        auto readRes = archive->readEntry(entry);
-        if (!readRes.isSuccess()) {
-            lastFailureDetails = readRes.details();
-            continue;
-        }
-        const std::vector<std::byte>& bytes = readRes.value();
-        QByteArrayView view(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
-        auto parseRes = parseVmdlC(view, entry);
+
+        auto parseRes = parseKv3DataText(procResult.stdOut, entry);
         if (parseRes.isSuccess()) {
+            if (childTask) {
+                childTask->info(QStringLiteral("Extracted %1 canonical CS2 bones from %2")
+                                    .arg(parseRes.value().bones.size())
+                                    .arg(entry));
+                childTask->finishToolSubTask(QStringLiteral("Loaded CS2 official skeleton"));
+            }
             return parseRes;
         }
+
         lastFailureDetails = parseRes.details().isEmpty() ? parseRes.message() : parseRes.details();
+        if (childTask) {
+            childTask->failToolSubTask(lastFailureDetails);
+        }
     }
 
     return Core::Result<Cs2OfficialSkeleton>::failure(
         Core::Error::ErrorCode::EntryNotFound,
         QCoreApplication::translate(
             "Cs2CharacterSkeletonLoader",
-            "Could not load an official CS2 character agent skeleton from pak01_dir.vpk."),
-        lastFailureDetails.isEmpty() ? pak01DirVpkPath.toString() : lastFailureDetails);
-}
-
-Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::loadFromCs2GameDir(
-    const Core::Path::FilesystemPath& cs2GameDir,
-    Domain::Package::PackArchivePool* archivePool,
-    const Core::Async::CancellationToken& token)
-{
-    if (token.isCancelled()) {
-        return Core::Result<Cs2OfficialSkeleton>::cancelled();
-    }
-    if (cs2GameDir.isEmpty()) {
-        return Core::Result<Cs2OfficialSkeleton>::failure(
-            Core::Error::ErrorCode::InvalidPath,
-            QCoreApplication::translate("Cs2CharacterSkeletonLoader", "CS2 game directory path is empty."));
-    }
-
-    // Support both <cs2>/game/csgo and <cs2>/game
-    const auto directVpk = cs2GameDir.resolveBelow(QStringLiteral("pak01_dir.vpk"));
-    if (directVpk.has_value() && directVpk->exists()) {
-        return loadFromVpk(*directVpk, archivePool, token);
-    }
-
-    const auto nestedVpk = cs2GameDir.resolveBelow(QStringLiteral("csgo/pak01_dir.vpk"));
-    if (nestedVpk.has_value() && nestedVpk->exists()) {
-        return loadFromVpk(*nestedVpk, archivePool, token);
-    }
-
-    return Core::Result<Cs2OfficialSkeleton>::failure(
-        Core::Error::ErrorCode::FileNotFound,
-        QCoreApplication::translate("Cs2CharacterSkeletonLoader", "CS2 pak01_dir.vpk was not found in the CS2 game directory."),
-        cs2GameDir.toString());
+            "Could not load an official CS2 character agent skeleton via resourceinfo.exe."),
+        lastFailureDetails.isEmpty() ? cs2BaseDir.toString() : lastFailureDetails);
 }
 
 } // namespace Domain::Model

@@ -402,8 +402,10 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
     if (options.convertConfig.characterRigMode != CharacterRigMode::Off) {
         context.updateCurrentMessage(
             QCoreApplication::translate("ModelImportWorkflow", "Loading CS2 official 86-bone character skeleton..."));
-        const FilesystemPath cs2GameDir = Domain::Tool::Cs2PathLayout::gameDirectory(options.cs2BaseDir);
-        auto skelRes = Cs2CharacterSkeletonLoader::loadFromCs2GameDir(cs2GameDir, &pool, context.token());
+        auto skelRes = Cs2CharacterSkeletonLoader::loadFromCs2BaseDir(
+            options.cs2BaseDir,
+            context.token(),
+            context.loggingContext());
         if (skelRes.isCancelled()) {
             return Core::Result<ModelImportResult>::cancelled();
         }

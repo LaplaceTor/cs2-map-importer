@@ -1072,119 +1072,79 @@
 <context>
     <name>Cs2CharacterSkeletonLoader</name>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="266"/>
-        <source>KV3 DATA block is truncated.</source>
-        <translation>KV3 DATA 数据块被截断。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="194"/>
+        <source>resourceinfo KV3 output does not start with an object.</source>
+        <translation>resourceinfo 的 KV3 输出未以对象开头。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="274"/>
-        <source>Unsupported KV3 binary version in DATA block.</source>
-        <translation>DATA 数据块中的 KV3 二进制版本不受支持。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="206"/>
+        <source>Malformed root property in resourceinfo KV3 output.</source>
+        <translation>resourceinfo 的 KV3 输出中根属性格式错误。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="313"/>
-        <source>Failed to read KV3 v5 header.</source>
-        <translation>读取 KV3 v5 文件头失败。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="213"/>
+        <source>Failed to parse m_modelSkeleton from resourceinfo KV3 output.</source>
+        <translation>无法从 resourceinfo 的 KV3 输出解析 m_modelSkeleton。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="321"/>
-        <source>KV3 v5 uncompressed payload exceeds block size.</source>
-        <translation>KV3 v5 未压缩载荷超出数据块大小。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="219"/>
+        <source>Failed to parse m_animGraph2Refs from resourceinfo KV3 output.</source>
+        <translation>无法从 resourceinfo 的 KV3 输出解析 m_animGraph2Refs。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="329"/>
-        <source>KV3 v5 LZ4 payload exceeds block size.</source>
-        <translation>KV3 v5 LZ4 载荷超出数据块大小。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="225"/>
+        <source>Failed to parse m_vecNmSkeletonRefs from resourceinfo KV3 output.</source>
+        <translation>无法从 resourceinfo 的 KV3 输出解析 m_vecNmSkeletonRefs。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="335"/>
-        <source>Failed to decompress KV3 v5 LZ4 DATA block.</source>
-        <translation>解压 KV3 v5 LZ4 DATA 数据块失败。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="231"/>
+        <source>Failed to skip property &apos;%1&apos; in resourceinfo KV3 output.</source>
+        <translation>无法跳过 resourceinfo KV3 输出中的属性“%1”。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="340"/>
-        <source>Unsupported KV3 v5 compression method.</source>
-        <translation>不支持的 KV3 v5 压缩方式。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="242"/>
+        <source>No m_modelSkeleton found in resourceinfo KV3 output.</source>
+        <translation>resourceinfo 的 KV3 输出中未找到 m_modelSkeleton。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="352"/>
-        <source>KV3 v5 buffer 0 layout is invalid.</source>
-        <translation>KV3 v5 缓冲区 0 布局无效。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="833"/>
+        <source>resourceinfo KV3 DATA output is empty.</source>
+        <translation>resourceinfo 的 KV3 DATA 输出为空。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="364"/>
-        <source>KV3 v5 string table is truncated.</source>
-        <translation>KV3 v5 字符串表被截断。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="439"/>
-        <source>KV3 v5 trailer signature mismatch.</source>
-        <translation>KV3 v5 尾部签名不匹配。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="446"/>
-        <source>KV3 DATA root is not an object.</source>
-        <translation>KV3 DATA 根节点不是对象。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="452"/>
-        <source>Failed to parse m_modelSkeleton from KV3 DATA block.</source>
-        <translation>无法从 KV3 DATA 数据块解析 m_modelSkeleton。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="458"/>
-        <source>No m_modelSkeleton found in CS2 vmdl_c DATA block.</source>
-        <translation>CS2 vmdl_c 的 DATA 数据块中未找到 m_modelSkeleton。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="469"/>
-        <source>KV3 v5 buffer 1 layout is invalid.</source>
-        <translation>KV3 v5 缓冲区 1 布局无效。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1071"/>
-        <source>CS2 vmdl_c file is too small.</source>
-        <translation>CS2 vmdl_c 文件过小。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1093"/>
-        <source>Invalid Source 2 resource block table in vmdl_c.</source>
-        <translation>vmdl_c 中的 Source 2 资源块表无效。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1115"/>
-        <source>Missing or out-of-bounds DATA block in CS2 vmdl_c.</source>
-        <translation>CS2 vmdl_c 中缺少 DATA 数据块或块越界。</translation>
-    </message>
-    <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1132"/>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="850"/>
         <source>Inconsistent bone array lengths in CS2 m_modelSkeleton.</source>
         <translation>CS2 m_modelSkeleton 中的骨骼数组长度不一致。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1164"/>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="882"/>
         <source>CS2 agent skeleton is missing canonical bone &apos;%1&apos;.</source>
         <translation>CS2 探员骨架缺少标准骨骼“%1”。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1220"/>
-        <source>CS2 pak01_dir.vpk path is empty.</source>
-        <translation>CS2 pak01_dir.vpk 路径为空。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="947"/>
+        <source>CS2 installation directory path is empty.</source>
+        <translation>CS2 安装目录路径为空。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1271"/>
-        <source>Could not load an official CS2 character agent skeleton from pak01_dir.vpk.</source>
-        <translation>无法从 pak01_dir.vpk 加载 CS2 官方人物探员骨架。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="954"/>
+        <source>CS2 resourceinfo.exe was not found in the CS2 installation directory.</source>
+        <translation>在 CS2 安装目录中未找到 resourceinfo.exe。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1288"/>
-        <source>CS2 game directory path is empty.</source>
-        <translation>CS2 游戏目录路径为空。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="962"/>
+        <source>CS2 game/csgo directory was not found.</source>
+        <translation>未找到 CS2 的 game/csgo 目录。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1304"/>
-        <source>CS2 pak01_dir.vpk was not found in the CS2 game directory.</source>
-        <translation>在 CS2 游戏目录中未找到 pak01_dir.vpk。</translation>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1011"/>
+        <source>resourceinfo cancelled</source>
+        <translation>resourceinfo 已取消</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Model/Cs2CharacterSkeletonLoader.cpp" line="1046"/>
+        <source>Could not load an official CS2 character agent skeleton via resourceinfo.exe.</source>
+        <translation>无法通过 resourceinfo.exe 加载 CS2 官方人物探员骨架。</translation>
     </message>
 </context>
 <context>
@@ -4174,32 +4134,32 @@ Failed: %5</source>
         <translation>正在加载 CS2 官方 86 骨人物骨架...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="414"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="416"/>
         <source>Loaded CS2 official 86-bone skeleton from %1.</source>
         <translation>已从 %1 加载 CS2 官方 86 骨骨架。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="435"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="437"/>
         <source>Parsing model (%1/%2): %3</source>
         <translation>正在解析模型（%1/%2）：%3</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="443"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="445"/>
         <source>Skipped CS2 native model: %1</source>
         <translation>已跳过 CS2 原生模型：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="462"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="464"/>
         <source>Failed to read model &apos;%1&apos;: %2</source>
         <translation>读取模型“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="523"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="525"/>
         <source>Failed to parse model &apos;%1&apos;: %2</source>
         <translation>解析模型“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="633"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="635"/>
         <source>Character rig retargeting failed for &apos;%1&apos;: %2</source>
         <translation>模型“%1”的人物骨架重定向失败：%2</translation>
     </message>
@@ -4208,87 +4168,87 @@ Failed: %5</source>
         <translation type="vanished">已完成人物“%1”的骨架重定向（%2 根映射骨骼，%3 条约束，%4 根摇晃骨骼）。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="647"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="649"/>
         <source>Retargeted character &apos;%1&apos; (%2 mapped bones, %3 constraints, %4 jiggle bones, %5 custom animations).</source>
         <translation>已重定向人物模型“%1”（%2 根映射骨骼，%3 条约束，%4 根摇晃骨骼，%5 条自制动画）。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="675"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="677"/>
         <source>Resolving model materials and skin families...</source>
         <translation>正在解析模型材质与皮肤族...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="797"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="799"/>
         <source>Converting %1 model material(s)...</source>
         <translation>正在转换 %1 个模型材质...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="836"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="838"/>
         <source>Model material conversion reported failure: %1</source>
         <translation>模型材质转换失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="845"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="847"/>
         <source>Model material conversion is skipped; skipping resourcecompiler compilation for exported .vmdl files.</source>
         <translation>已跳过模型材质转换，将跳过导出 .vmdl 文件的 resourcecompiler 编译。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="883"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="885"/>
         <source>[%1] Material(s) unavailable in CS2 resources (%2); skipping resourcecompiler compilation for this model.</source>
         <translation>[%1] 材质在 CS2 资源中不可用（%2），已跳过该模型的 resourcecompiler 编译。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="908"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="910"/>
         <source>Writing FBX &amp; VMDL (%1/%2): %3</source>
         <translation>正在写出 FBX 与 VMDL（%1/%2）：%3</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="994"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="996"/>
         <source>Invalid output path for mesh FBX: %1</source>
         <translation>网格 FBX 输出路径无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1011"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1013"/>
         <source>Failed to write mesh FBX &apos;%1&apos;: %2</source>
         <translation>写出网格 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1057"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1059"/>
         <source>Failed to write physics FBX &apos;%1&apos;: %2</source>
         <translation>写出物理 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1097"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1099"/>
         <source>Failed to write animation FBX &apos;%1&apos;: %2</source>
         <translation>写出动画 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1110"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1112"/>
         <source>Invalid output path for VMDL: %1</source>
         <translation>VMDL 输出路径无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1119"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1121"/>
         <source>Failed to write VMDL &apos;%1&apos;: %2</source>
         <translation>写出 VMDL“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1146"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1148"/>
         <source>Compiling %1 resource(s) via resourcecompiler...</source>
         <translation>正在通过 resourcecompiler 编译 %1 个资源...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1168"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1170"/>
         <source>Resource compilation failed: %1</source>
         <translation>资源编译失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1193"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1195"/>
         <source>All %1 requested model(s) failed to import.</source>
         <translation>请求的全部 %1 个模型均导入失败。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1200"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1202"/>
         <source>Model import completed: %1 converted, %2 skipped native, %3 failed.</source>
         <translation>模型导入完成：成功转换 %1 个，跳过 CS2 原生 %2 个，失败 %3 个。</translation>
     </message>

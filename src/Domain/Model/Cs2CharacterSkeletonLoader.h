@@ -1,20 +1,20 @@
 #pragma once
 
-#include <QByteArrayView>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 #include <QVector>
 
 #include "Core/Async/CancellationToken.h"
+#include "Core/Logging/TaskLoggingContext.h"
 #include "Core/Path/FilesystemPath.h"
 #include "Core/Result/Result.h"
 #include "Domain/Model/ModelTypes.h"
-#include "Domain/Package/PackArchivePool.h"
 
 namespace Domain::Model {
 
 /**
- * @brief Canonical CS2 official 86-bone character skeleton extracted from CS2 pak01_dir.vpk.
+ * @brief Canonical CS2 official 86-bone character skeleton extracted via CS2's resourceinfo.exe.
  */
 struct Cs2OfficialSkeleton {
     QString sourceVmdlPath;
@@ -28,33 +28,26 @@ struct Cs2OfficialSkeleton {
 
 /**
  * @brief Loads the canonical CS2 86-bone character skeleton and official Twist/Scapula
- *        constraints directly from CS2's game/csgo/pak01_dir.vpk (zero external FBX files).
+ *        constraints by invoking CS2's official resourceinfo.exe (-b DATA -baremode)
+ *        and parsing its standard text KV3 output.
  */
 class Cs2CharacterSkeletonLoader {
 public:
     /**
-     * @brief Loads the official 86-bone CS2 skeleton from a CS2 game directory
-     *        (accepts either <cs2>/game/csgo or <cs2>/game).
+     * @brief Loads the official 86-bone CS2 skeleton from a CS2 installation root directory
+     *        (containing game/bin/win64/resourceinfo.exe and game/csgo/gameinfo.gi).
      */
-    static Core::Result<Cs2OfficialSkeleton> loadFromCs2GameDir(
-        const Core::Path::FilesystemPath& cs2GameDir,
-        Domain::Package::PackArchivePool* archivePool = nullptr,
-        const Core::Async::CancellationToken& token = {});
+    static Core::Result<Cs2OfficialSkeleton> loadFromCs2BaseDir(
+        const Core::Path::FilesystemPath& cs2BaseDir,
+        const Core::Async::CancellationToken& token = {},
+        Core::Logging::TaskLoggingContext* taskCtx = nullptr);
 
     /**
-     * @brief Loads the official 86-bone CS2 skeleton from an explicit pak01_dir.vpk path.
+     * @brief Parses the text KV3 DATA block dumped by `resourceinfo.exe -b DATA -baremode`
+     *        for an official CS2 agent .vmdl_c and extracts the canonical 86-bone skeleton.
      */
-    static Core::Result<Cs2OfficialSkeleton> loadFromVpk(
-        const Core::Path::FilesystemPath& pak01DirVpkPath,
-        Domain::Package::PackArchivePool* archivePool = nullptr,
-        const Core::Async::CancellationToken& token = {});
-
-    /**
-     * @brief Parses a compiled Source 2 .vmdl_c binary (KV3 Binary v5 DATA block,
-     *        uncompressed or LZ4-compressed) and extracts the canonical 86-bone skeleton.
-     */
-    static Core::Result<Cs2OfficialSkeleton> parseVmdlC(
-        QByteArrayView vmdlCBytes,
+    static Core::Result<Cs2OfficialSkeleton> parseKv3DataText(
+        QStringView kv3Text,
         const QString& sourceLabel = {});
 
     /**
