@@ -19,6 +19,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRadToDeg = 180.0 / kPi;
+constexpr double kDegToRad = kPi / 180.0;
 
 // ============================================================================
 // 3D Transform Math (Double Precision)
@@ -164,6 +165,359 @@ std::array<float, 3> quatToEulerXyzDeg(const Quatd& q) noexcept
         static_cast<float>(static_cast<double>(rad[1]) * kRadToDeg),
         static_cast<float>(static_cast<double>(rad[2]) * kRadToDeg),
     };
+}
+
+Quatd eulerXyzDegToQuat(const std::array<float, 3>& deg) noexcept
+{
+    const double hx = static_cast<double>(deg[0]) * kDegToRad * 0.5;
+    const double hy = static_cast<double>(deg[1]) * kDegToRad * 0.5;
+    const double hz = static_cast<double>(deg[2]) * kDegToRad * 0.5;
+
+    const Quatd qx{std::sin(hx), 0.0, 0.0, std::cos(hx)};
+    const Quatd qy{0.0, std::sin(hy), 0.0, std::cos(hy)};
+    const Quatd qz{0.0, 0.0, std::sin(hz), std::cos(hz)};
+    return quatNormalize(quatMul(quatMul(qz, qy), qx));
+}
+
+bool isBoilerplatePlayerSequence(const ModelSequence& seq, const QStringList& includeModelPaths)
+{
+    if (seq.fromIncludeModel || seq.numFrames <= 1 || seq.tracks.isEmpty()) {
+        return true;
+    }
+    if (seq.activityName.compare(QLatin1String("ACT_DIERAGDOLL"), Qt::CaseInsensitive) == 0) {
+        return true;
+    }
+
+    const QString lower = seq.name.trimmed().toLower();
+    static const QSet<QString> kBoilerplateNames = {
+        QStringLiteral("default"),
+        QStringLiteral("ragdoll"),
+        QStringLiteral("reference"),
+        QStringLiteral("ref"),
+        QStringLiteral("bindpose"),
+        QStringLiteral("a_reference"),
+    };
+    if (kBoilerplateNames.contains(lower)) {
+        return true;
+    }
+
+    if (lower == QLatin1String("testidle") || lower == QLatin1String("testwalkn")) {
+        for (const QString& inc : includeModelPaths) {
+            const QString incLower = inc.toLower();
+            if (incLower.contains(QLatin1String("ct_animations")) || incLower.contains(QLatin1String("t_animations"))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool isCsgoOfficialPlayerActionName(const ModelSequence& seq)
+{
+    const QString lower = seq.name.trimmed().toLower();
+    static const QSet<QString> kExactOfficial = {
+        QStringLiteral("idle"),
+        QStringLiteral("move"),
+        QStringLiteral("walk"),
+        QStringLiteral("run"),
+        QStringLiteral("crouch"),
+        QStringLiteral("jump"),
+        QStringLiteral("fall"),
+        QStringLiteral("land"),
+        QStringLiteral("crouch_idle"),
+        QStringLiteral("crouch_walk"),
+    };
+    if (kExactOfficial.contains(lower)) {
+        return true;
+    }
+
+    static const QStringList kOfficialPrefixes = {
+        QStringLiteral("idle_"),
+        QStringLiteral("run_"),
+        QStringLiteral("walk_"),
+        QStringLiteral("crouch_"),
+        QStringLiteral("jump_"),
+        QStringLiteral("flinch_"),
+        QStringLiteral("defuse_"),
+        QStringLiteral("plant_"),
+        QStringLiteral("bomb_"),
+        QStringLiteral("rifle_"),
+        QStringLiteral("pistol_"),
+        QStringLiteral("knife_"),
+        QStringLiteral("grenade_"),
+        QStringLiteral("shotgun_"),
+        QStringLiteral("sniper_"),
+        QStringLiteral("smg_"),
+        QStringLiteral("heavy_"),
+        QStringLiteral("death_"),
+        QStringLiteral("die_"),
+        QStringLiteral("ladder_"),
+    };
+    for (const QString& prefix : kOfficialPrefixes) {
+        if (lower.startsWith(prefix)) {
+            return true;
+        }
+    }
+
+    static const QStringList kOfficialSuffixes = {
+        QStringLiteral("_deploy"),
+        QStringLiteral("_reload"),
+        QStringLiteral("_shoot"),
+        QStringLiteral("_fire"),
+    };
+    for (const QString& suffix : kOfficialSuffixes) {
+        if (lower.endsWith(suffix)) {
+            return true;
+        }
+    }
+
+    const QString actUpper = seq.activityName.trimmed().toUpper();
+    return actUpper.startsWith(QLatin1String("ACT_CSGO_"))
+        || actUpper.startsWith(QLatin1String("ACT_HL2MP_"))
+        || actUpper.startsWith(QLatin1String("ACT_MP_"));
+}
+
+QVector<ModelSequence> retargetCustomSequences(
+    const QVector<ModelSequence>& sourceSequences,
+    const QStringList& includeModelPaths,
+    const QVector<ModelBone>& oldBonesAligned,
+    const std::vector<Transformd>& oldBindWorld,
+    const QVector<ModelBone>& newBones,
+    const std::vector<Transformd>& cs2BindWorld,
+    const std::vector<int>& oldToCs2Idx,
+    const std::vector<int>& oldToNewBone,
+    const QSet<int>& constrainedNewBones,
+    const Quatd& globalAlignQ,
+    bool hasGlobalAlign,
+    QStringList& outOverriddenOfficialNames)
+{
+    const int oldBoneCount = oldBonesAligned.size();
+    const int newBoneCount = newBones.size();
+    const int cs2BoneCount = static_cast<int>(cs2BindWorld.size());
+
+    // Choose one primary source bone per CS2 official bone (prefer exact name match, then first mapped)
+    std::vector<int> cs2ToOldIdx(static_cast<size_t>(cs2BoneCount), -1);
+    for (int oldIdx = 0; oldIdx < oldBoneCount; ++oldIdx) {
+        const int cs2Idx = oldToCs2Idx[static_cast<size_t>(oldIdx)];
+        if (cs2Idx < 0 || cs2Idx >= cs2BoneCount) {
+            continue;
+        }
+        if (cs2ToOldIdx[static_cast<size_t>(cs2Idx)] < 0
+            || oldBonesAligned[oldIdx].name.compare(newBones[cs2Idx].name, Qt::CaseInsensitive) == 0) {
+            cs2ToOldIdx[static_cast<size_t>(cs2Idx)] = oldIdx;
+        }
+    }
+
+    // Reverse map for unmapped kept custom bones (newIdx >= cs2BoneCount, not driven by CS2 constraint)
+    std::vector<int> newCustomToOldIdx(static_cast<size_t>(newBoneCount), -1);
+    for (int oldIdx = 0; oldIdx < oldBoneCount; ++oldIdx) {
+        const int newIdx = oldToNewBone[static_cast<size_t>(oldIdx)];
+        if (newIdx >= cs2BoneCount && newIdx < newBoneCount
+            && oldToCs2Idx[static_cast<size_t>(oldIdx)] < 0
+            && !constrainedNewBones.contains(newIdx)) {
+            newCustomToOldIdx[static_cast<size_t>(newIdx)] = oldIdx;
+        }
+    }
+
+    // Precompute bind-pose rotation offsets: qOffset = inv(oldBindWorld.q) * cs2BindWorld.q
+    std::vector<Quatd> cs2RotOffsets(static_cast<size_t>(cs2BoneCount));
+    for (int ci = 0; ci < cs2BoneCount; ++ci) {
+        const int oi = cs2ToOldIdx[static_cast<size_t>(ci)];
+        if (oi >= 0) {
+            cs2RotOffsets[static_cast<size_t>(ci)] = quatNormalize(
+                quatMul(quatConj(oldBindWorld[static_cast<size_t>(oi)].quat), cs2BindWorld[static_cast<size_t>(ci)].quat));
+        }
+    }
+
+    QVector<ModelSequence> result;
+    for (const ModelSequence& srcSeq : sourceSequences) {
+        if (isBoilerplatePlayerSequence(srcSeq, includeModelPaths)) {
+            continue;
+        }
+        if (isCsgoOfficialPlayerActionName(srcSeq) && !outOverriddenOfficialNames.contains(srcSeq.name)) {
+            outOverriddenOfficialNames.append(srcSeq.name);
+        }
+
+        const int numFrames = srcSeq.numFrames;
+        std::vector<const ModelAnimTrack*> oldTrackLookup(static_cast<size_t>(oldBoneCount), nullptr);
+        for (const ModelAnimTrack& tr : srcSeq.tracks) {
+            if (tr.boneIndex >= 0 && tr.boneIndex < oldBoneCount) {
+                oldTrackLookup[static_cast<size_t>(tr.boneIndex)] = &tr;
+            }
+        }
+
+        // Prepare output tracks for all animated CS2 bones (1..85 mapped) + kept unconstrained custom bones
+        QVector<int> activeNewBones;
+        activeNewBones.reserve(cs2BoneCount);
+        for (int ci = 1; ci < cs2BoneCount; ++ci) {
+            if (cs2ToOldIdx[static_cast<size_t>(ci)] >= 0) {
+                activeNewBones.append(ci);
+            }
+        }
+        for (int ni = cs2BoneCount; ni < newBoneCount; ++ni) {
+            const int oi = newCustomToOldIdx[static_cast<size_t>(ni)];
+            if (oi >= 0 && oldTrackLookup[static_cast<size_t>(oi)] != nullptr) {
+                activeNewBones.append(ni);
+            }
+        }
+        if (activeNewBones.isEmpty()) {
+            continue;
+        }
+
+        ModelSequence dstSeq = srcSeq;
+        dstSeq.tracks.clear();
+        dstSeq.tracks.reserve(activeNewBones.size());
+        std::vector<int> newBoneToTrackSlot(static_cast<size_t>(newBoneCount), -1);
+        for (int ni : activeNewBones) {
+            ModelAnimTrack tr;
+            tr.boneIndex = ni;
+            tr.boneName = newBones[ni].name;
+            tr.positions.resize(numFrames);
+            tr.eulerXyzDeg.resize(numFrames);
+            newBoneToTrackSlot[static_cast<size_t>(ni)] = static_cast<int>(dstSeq.tracks.size());
+            dstSeq.tracks.append(std::move(tr));
+        }
+
+        std::vector<Quatd> prevLocalQuat(static_cast<size_t>(newBoneCount));
+        std::vector<bool> hasPrevQuat(static_cast<size_t>(newBoneCount), false);
+
+        for (int f = 0; f < numFrames; ++f) {
+            // 1. Evaluate all old bones' world transforms at frame f in aligned CS2 space
+            std::vector<Transformd> oldLocal(static_cast<size_t>(oldBoneCount));
+            for (int oi = 0; oi < oldBoneCount; ++oi) {
+                const ModelAnimTrack* tr = oldTrackLookup[static_cast<size_t>(oi)];
+                if (tr != nullptr && !tr->positions.isEmpty() && !tr->eulerXyzDeg.isEmpty()) {
+                    const int pf = std::min(f, static_cast<int>(tr->positions.size()) - 1);
+                    const int rf = std::min(f, static_cast<int>(tr->eulerXyzDeg.size()) - 1);
+                    Vec3d p{tr->positions[pf][0], tr->positions[pf][1], tr->positions[pf][2]};
+                    Quatd q = eulerXyzDegToQuat(tr->eulerXyzDeg[rf]);
+                    if (hasGlobalAlign && oldBonesAligned[oi].parentIndex < 0) {
+                        p = quatRotateVec(globalAlignQ, p);
+                        q = quatNormalize(quatMul(globalAlignQ, q));
+                    }
+                    oldLocal[static_cast<size_t>(oi)] = {p, q};
+                } else {
+                    const ModelBone& b = oldBonesAligned[oi];
+                    oldLocal[static_cast<size_t>(oi)] = {
+                        {b.pos[0], b.pos[1], b.pos[2]},
+                        quatNormalize({b.quat[0], b.quat[1], b.quat[2], b.quat[3]}),
+                    };
+                }
+            }
+
+            std::vector<Transformd> oldAnimWorld(static_cast<size_t>(oldBoneCount));
+            std::vector<uint8_t> oldDone(static_cast<size_t>(oldBoneCount), 0);
+            auto evalOldWorld = [&](auto& self, int oi, int depth) -> Transformd {
+                if (oi < 0 || oi >= oldBoneCount) {
+                    return {};
+                }
+                if (oldDone[static_cast<size_t>(oi)]) {
+                    return oldAnimWorld[static_cast<size_t>(oi)];
+                }
+                const int pIdx = oldBonesAligned[oi].parentIndex;
+                if (pIdx >= 0 && pIdx < oldBoneCount && pIdx != oi && depth < oldBoneCount) {
+                    oldAnimWorld[static_cast<size_t>(oi)] = transformCompose(self(self, pIdx, depth + 1), oldLocal[static_cast<size_t>(oi)]);
+                } else {
+                    oldAnimWorld[static_cast<size_t>(oi)] = oldLocal[static_cast<size_t>(oi)];
+                }
+                oldDone[static_cast<size_t>(oi)] = 1;
+                return oldAnimWorld[static_cast<size_t>(oi)];
+            };
+            for (int oi = 0; oi < oldBoneCount; ++oi) {
+                evalOldWorld(evalOldWorld, oi, 0);
+            }
+
+            // 2. Evaluate target CS2 86-bone + kept custom-bone animated world transforms
+            std::vector<Transformd> newAnimWorld(static_cast<size_t>(newBoneCount));
+            std::vector<uint8_t> newDone(static_cast<size_t>(newBoneCount), 0);
+            auto evalNewWorld = [&](auto& self, int ni, int depth) -> Transformd {
+                if (ni < 0 || ni >= newBoneCount) {
+                    return {};
+                }
+                if (newDone[static_cast<size_t>(ni)]) {
+                    return newAnimWorld[static_cast<size_t>(ni)];
+                }
+
+                const ModelBone& nb = newBones[ni];
+                const int parentIdx = nb.parentIndex;
+                const Transformd parentW = (parentIdx >= 0 && parentIdx < newBoneCount && parentIdx != ni && depth < newBoneCount)
+                    ? self(self, parentIdx, depth + 1)
+                    : Transformd{};
+
+                if (ni == 0) {
+                    newAnimWorld[0] = cs2BindWorld[0];
+                } else if (ni < cs2BoneCount && cs2ToOldIdx[static_cast<size_t>(ni)] >= 0) {
+                    const int oi = cs2ToOldIdx[static_cast<size_t>(ni)];
+                    const Quatd animQ = quatNormalize(
+                        quatMul(oldAnimWorld[static_cast<size_t>(oi)].quat, cs2RotOffsets[static_cast<size_t>(ni)]));
+                    Vec3d animP;
+                    if (ni == 1) {
+                        // Pelvis: transfer root displacement relative to aligned Source 1 bind pose
+                        const Vec3d deltaP = vecSub(oldAnimWorld[static_cast<size_t>(oi)].pos, oldBindWorld[static_cast<size_t>(oi)].pos);
+                        animP = vecAdd(cs2BindWorld[1].pos, deltaP);
+                    } else {
+                        // Child bones: preserve CS2 official bone lengths so limbs never stretch
+                        const Vec3d bindLocalPos{nb.pos[0], nb.pos[1], nb.pos[2]};
+                        animP = vecAdd(parentW.pos, quatRotateVec(parentW.quat, bindLocalPos));
+                    }
+                    newAnimWorld[static_cast<size_t>(ni)] = {animP, animQ};
+                } else if (ni >= cs2BoneCount && newCustomToOldIdx[static_cast<size_t>(ni)] >= 0) {
+                    const int oi = newCustomToOldIdx[static_cast<size_t>(ni)];
+                    const int oldParent = oldBonesAligned[oi].parentIndex;
+                    const Transformd oldRel = (oldParent >= 0 && oldParent < oldBoneCount)
+                        ? transformRelative(oldAnimWorld[static_cast<size_t>(oldParent)], oldAnimWorld[static_cast<size_t>(oi)])
+                        : oldAnimWorld[static_cast<size_t>(oi)];
+                    newAnimWorld[static_cast<size_t>(ni)] = transformCompose(parentW, oldRel);
+                } else {
+                    const Transformd localBind{
+                        {nb.pos[0], nb.pos[1], nb.pos[2]},
+                        quatNormalize({nb.quat[0], nb.quat[1], nb.quat[2], nb.quat[3]}),
+                    };
+                    newAnimWorld[static_cast<size_t>(ni)] = (parentIdx >= 0 && parentIdx < newBoneCount)
+                        ? transformCompose(parentW, localBind)
+                        : localBind;
+                }
+
+                newDone[static_cast<size_t>(ni)] = 1;
+                return newAnimWorld[static_cast<size_t>(ni)];
+            };
+            for (int ni = 0; ni < newBoneCount; ++ni) {
+                evalNewWorld(evalNewWorld, ni, 0);
+            }
+
+            // 3. Extract local transforms back into FBX Euler XYZ degrees with quaternion continuity
+            for (int ni : activeNewBones) {
+                const int slot = newBoneToTrackSlot[static_cast<size_t>(ni)];
+                const int pIdx = newBones[ni].parentIndex;
+                Transformd localRel = (pIdx >= 0 && pIdx < newBoneCount)
+                    ? transformRelative(newAnimWorld[static_cast<size_t>(pIdx)], newAnimWorld[static_cast<size_t>(ni)])
+                    : newAnimWorld[static_cast<size_t>(ni)];
+
+                if (hasPrevQuat[static_cast<size_t>(ni)]) {
+                    const Quatd& pq = prevLocalQuat[static_cast<size_t>(ni)];
+                    const double dot = localRel.quat.x * pq.x + localRel.quat.y * pq.y
+                        + localRel.quat.z * pq.z + localRel.quat.w * pq.w;
+                    if (dot < 0.0) {
+                        localRel.quat = {-localRel.quat.x, -localRel.quat.y, -localRel.quat.z, -localRel.quat.w};
+                    }
+                }
+                prevLocalQuat[static_cast<size_t>(ni)] = localRel.quat;
+                hasPrevQuat[static_cast<size_t>(ni)] = true;
+
+                ModelAnimTrack& outTr = dstSeq.tracks[slot];
+                outTr.positions[f] = {
+                    static_cast<float>(localRel.pos.x),
+                    static_cast<float>(localRel.pos.y),
+                    static_cast<float>(localRel.pos.z),
+                };
+                outTr.eulerXyzDeg[f] = quatToEulerXyzDeg(localRel.quat);
+            }
+        }
+
+        result.append(std::move(dstSeq));
+    }
+
+    return result;
 }
 
 std::vector<Transformd> computeWorldTransforms(const QVector<ModelBone>& bones)
@@ -655,55 +1009,72 @@ ModelBoneConstraint buildDriveConstraint(
 
 SourceRigKind CharacterRigRetargeter::detectSourceRig(const ModelAsset& asset)
 {
-    if (asset.bones.size() < 8) {
+    if (asset.bones.size() < 15) {
         return SourceRigKind::Unknown;
     }
 
-    static const QSet<QString> kCsgoMarkers = {
-        QStringLiteral("pelvis"),
-        QStringLiteral("spine_0"),
-        QStringLiteral("spine_1"),
-        QStringLiteral("neck_0"),
-        QStringLiteral("head_0"),
-        QStringLiteral("arm_upper_l"),
-        QStringLiteral("arm_lower_l"),
-        QStringLiteral("hand_l"),
-        QStringLiteral("leg_upper_l"),
-        QStringLiteral("leg_lower_l"),
-        QStringLiteral("ankle_l"),
-    };
-
-    static const QSet<QString> kValveBipedMarkers = {
-        QStringLiteral("valvebiped.bip01_pelvis"),
-        QStringLiteral("valvebiped.bip01_spine"),
-        QStringLiteral("valvebiped.bip01_spine1"),
-        QStringLiteral("valvebiped.bip01_head1"),
-        QStringLiteral("valvebiped.bip01_l_upperarm"),
-        QStringLiteral("valvebiped.bip01_l_forearm"),
-        QStringLiteral("valvebiped.bip01_l_hand"),
-        QStringLiteral("valvebiped.bip01_l_thigh"),
-        QStringLiteral("valvebiped.bip01_l_calf"),
-        QStringLiteral("valvebiped.bip01_l_foot"),
-    };
-
-    int csgoHits = 0;
-    int bipedHits = 0;
-    for (const ModelBone& b : asset.bones) {
-        const QString lower = b.name.toLower();
-        if (kCsgoMarkers.contains(lower)) {
-            ++csgoHits;
-        }
-        if (kValveBipedMarkers.contains(lower)) {
-            ++bipedHits;
+    // Explicitly exclude non-player NPC models (hostages, HL2 citizens)
+    const QString lowerPath = asset.canonicalModelPath.toLower();
+    if (lowerPath.contains(QLatin1String("models/hostage/"))
+        || lowerPath.contains(QLatin1String("models/characters/hostage"))) {
+        return SourceRigKind::Unknown;
+    }
+    for (const QString& inc : asset.includeModelPaths) {
+        const QString incLower = inc.toLower();
+        if (incLower.contains(QLatin1String("hostage_animations"))
+            || incLower.contains(QLatin1String("humans/male_"))
+            || incLower.contains(QLatin1String("humans/female_"))) {
+            return SourceRigKind::Unknown;
         }
     }
 
-    if (csgoHits >= 4 && csgoHits >= bipedHits) {
+    QSet<QString> boneNames;
+    boneNames.reserve(asset.bones.size());
+    for (const ModelBone& b : asset.bones) {
+        boneNames.insert(b.name.toLower());
+    }
+
+    auto hasAll = [&](std::initializer_list<QLatin1StringView> required) {
+        for (const auto name : required) {
+            if (!boneNames.contains(QString::fromLatin1(name))) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // Strict full-body bilateral anatomy check for CS:GO official player rig
+    const bool csgoTorso = boneNames.contains(QStringLiteral("pelvis"))
+        && (boneNames.contains(QStringLiteral("spine_0")) || boneNames.contains(QStringLiteral("spine_1")))
+        && (boneNames.contains(QStringLiteral("head_0")) || boneNames.contains(QStringLiteral("neck_0")));
+    const bool csgoArms = hasAll({
+        QLatin1StringView("arm_upper_l"), QLatin1StringView("arm_lower_l"), QLatin1StringView("hand_l"),
+        QLatin1StringView("arm_upper_r"), QLatin1StringView("arm_lower_r"), QLatin1StringView("hand_r"),
+    });
+    const bool csgoLegs = hasAll({
+        QLatin1StringView("leg_upper_l"), QLatin1StringView("leg_lower_l"), QLatin1StringView("ankle_l"),
+        QLatin1StringView("leg_upper_r"), QLatin1StringView("leg_lower_r"), QLatin1StringView("ankle_r"),
+    });
+    if (csgoTorso && csgoArms && csgoLegs) {
         return SourceRigKind::CsgoOfficial;
     }
-    if (bipedHits >= 4) {
+
+    // Strict full-body bilateral anatomy check for ValveBiped player rig
+    const bool bipedTorso = boneNames.contains(QStringLiteral("valvebiped.bip01_pelvis"))
+        && (boneNames.contains(QStringLiteral("valvebiped.bip01_spine")) || boneNames.contains(QStringLiteral("valvebiped.bip01_spine1")))
+        && (boneNames.contains(QStringLiteral("valvebiped.bip01_head1")) || boneNames.contains(QStringLiteral("valvebiped.bip01_head")));
+    const bool bipedArms = hasAll({
+        QLatin1StringView("valvebiped.bip01_l_upperarm"), QLatin1StringView("valvebiped.bip01_l_forearm"), QLatin1StringView("valvebiped.bip01_l_hand"),
+        QLatin1StringView("valvebiped.bip01_r_upperarm"), QLatin1StringView("valvebiped.bip01_r_forearm"), QLatin1StringView("valvebiped.bip01_r_hand"),
+    });
+    const bool bipedLegs = hasAll({
+        QLatin1StringView("valvebiped.bip01_l_thigh"), QLatin1StringView("valvebiped.bip01_l_calf"), QLatin1StringView("valvebiped.bip01_l_foot"),
+        QLatin1StringView("valvebiped.bip01_r_thigh"), QLatin1StringView("valvebiped.bip01_r_calf"), QLatin1StringView("valvebiped.bip01_r_foot"),
+    });
+    if (bipedTorso && bipedArms && bipedLegs) {
         return SourceRigKind::ValveBiped;
     }
+
     return SourceRigKind::Unknown;
 }
 
@@ -737,8 +1108,12 @@ Core::Result<CharacterRigRetargetReport> CharacterRigRetargeter::retarget(
     }
 
     // Step 1: Space & orientation normalization
+    Quatd globalAlignQ{0.0, 0.0, 0.0, 1.0};
+    bool hasGlobalAlign = false;
     if (report.detectedRig == SourceRigKind::ValveBiped) {
         alignValveBipedToCs2ForwardX(asset);
+        globalAlignQ = {0.0, 0.0, std::sin(kPi * 0.25), std::cos(kPi * 0.25)};
+        hasGlobalAlign = true;
     } else if (report.detectedRig == SourceRigKind::CsgoOfficial) {
         const std::vector<Transformd> preWorld = computeWorldTransforms(asset.bones);
         bool isYup = false;
@@ -753,6 +1128,8 @@ Core::Result<CharacterRigRetargetReport> CharacterRigRetargeter::retarget(
         }
         if (isYup) {
             alignCsgoYupToCs2Zup(asset);
+            globalAlignQ = {0.5, 0.5, 0.5, 0.5};
+            hasGlobalAlign = true;
         } else {
             recomputeDerivedBoneFields(asset.bones);
         }
@@ -967,12 +1344,35 @@ Core::Result<CharacterRigRetargetReport> CharacterRigRetargeter::retarget(
             ++report.emittedConstraintCount;
         }
 
+        QVector<ModelSequence> customSequences = retargetCustomSequences(
+            asset.sequences,
+            asset.includeModelPaths,
+            oldBones,
+            oldWorld,
+            newBones,
+            cs2World,
+            oldToCs2Idx,
+            oldToNewBone,
+            constrainedNewBones,
+            globalAlignQ,
+            hasGlobalAlign,
+            report.overriddenOfficialSequences);
+        report.retargetedCustomSequenceCount = static_cast<int>(customSequences.size());
+        if (!report.overriddenOfficialSequences.isEmpty()) {
+            const QString warn = QCoreApplication::translate(
+                "CharacterRigRetargeter",
+                "Model contains local sequence(s) matching official CS:GO actions (%1). They were retargeted and exported into CS2 AnimationList, but stock CS2 cannot override individual worldmodel.vnmgraph clips per model.")
+                                     .arg(report.overriddenOfficialSequences.join(QStringLiteral(", ")));
+            report.warnings.push_back(warn);
+            asset.warnings.push_back(warn);
+        }
+
         asset.bones = std::move(newBones);
         asset.primaryRootBoneName = QStringLiteral("root_motion");
         asset.boneConstraints = std::move(constraints);
         asset.animGraph2Bindings = officialSkeleton.animGraphs;
         asset.nmSkeletonBindings = officialSkeleton.nmSkeletons;
-        asset.sequences.clear();
+        asset.sequences = std::move(customSequences);
 
         remapAuxiliaryBoneReferences(asset, oldToNewBone, oldNameLowerToIdx, report.remappedJiggleBoneCount);
         report.retargeted = true;
@@ -1150,12 +1550,36 @@ Core::Result<CharacterRigRetargetReport> CharacterRigRetargeter::retarget(
         }
     }
 
+    const QSet<int> emptyConstrained;
+    QVector<ModelSequence> customSequences = retargetCustomSequences(
+        asset.sequences,
+        asset.includeModelPaths,
+        oldBones,
+        oldWorld,
+        newBones,
+        cs2World,
+        oldToCs2Idx,
+        oldToNewBone,
+        emptyConstrained,
+        globalAlignQ,
+        hasGlobalAlign,
+        report.overriddenOfficialSequences);
+    report.retargetedCustomSequenceCount = static_cast<int>(customSequences.size());
+    if (!report.overriddenOfficialSequences.isEmpty()) {
+        const QString warn = QCoreApplication::translate(
+            "CharacterRigRetargeter",
+            "Model contains local sequence(s) matching official CS:GO actions (%1). They were retargeted and exported into CS2 AnimationList, but stock CS2 cannot override individual worldmodel.vnmgraph clips per model.")
+                                 .arg(report.overriddenOfficialSequences.join(QStringLiteral(", ")));
+        report.warnings.push_back(warn);
+        asset.warnings.push_back(warn);
+    }
+
     asset.bones = std::move(newBones);
     asset.primaryRootBoneName = QStringLiteral("root_motion");
     asset.boneConstraints = officialSkeleton.constraints;
     asset.animGraph2Bindings = officialSkeleton.animGraphs;
     asset.nmSkeletonBindings = officialSkeleton.nmSkeletons;
-    asset.sequences.clear();
+    asset.sequences = std::move(customSequences);
 
     remapAuxiliaryBoneReferences(asset, oldToNewBone, oldNameLowerToIdx, report.remappedJiggleBoneCount);
     report.retargeted = true;

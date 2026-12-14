@@ -31,6 +31,8 @@ struct CharacterRigRetargetReport {
     int preservedCustomBoneCount = 0;
     int emittedConstraintCount = 0;
     int remappedJiggleBoneCount = 0;
+    int retargetedCustomSequenceCount = 0;
+    QStringList overriddenOfficialSequences;
     QStringList warnings;
 };
 

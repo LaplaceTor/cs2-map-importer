@@ -646,11 +646,12 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
                 context.info(
                     QCoreApplication::translate(
                         "ModelImportWorkflow",
-                        "Retargeted character '%1' (%2 mapped bones, %3 constraints, %4 jiggle bones).")
+                        "Retargeted character '%1' (%2 mapped bones, %3 constraints, %4 jiggle bones, %5 custom animations).")
                         .arg(relMdlPath)
                         .arg(report.mappedBoneCount)
                         .arg(report.emittedConstraintCount)
-                        .arg(report.remappedJiggleBoneCount));
+                        .arg(report.remappedJiggleBoneCount)
+                        .arg(report.retargetedCustomSequenceCount));
             }
         }
 

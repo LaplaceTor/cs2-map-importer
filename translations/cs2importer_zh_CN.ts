@@ -1053,14 +1053,20 @@
 <context>
     <name>CharacterRigRetargeter</name>
     <message>
-        <location filename="../src/Domain/Model/CharacterRigRetargeter.cpp" line="725"/>
+        <location filename="../src/Domain/Model/CharacterRigRetargeter.cpp" line="1096"/>
         <source>Official CS2 86-bone skeleton is not loaded or invalid.</source>
         <translation>CS2 官方 86 骨骨架未加载或无效。</translation>
     </message>
     <message>
-        <location filename="../src/Domain/Model/CharacterRigRetargeter.cpp" line="730"/>
+        <location filename="../src/Domain/Model/CharacterRigRetargeter.cpp" line="1101"/>
         <source>Skipping character rig retargeting: model &apos;%1&apos; does not match CS:GO or ValveBiped character skeleton.</source>
         <translation>跳过人物骨架重定向：模型“%1”不匹配 CS:GO 或 ValveBiped 人物骨架。</translation>
+    </message>
+    <message>
+        <location filename="../src/Domain/Model/CharacterRigRetargeter.cpp" line="1362"/>
+        <location filename="../src/Domain/Model/CharacterRigRetargeter.cpp" line="1569"/>
+        <source>Model contains local sequence(s) matching official CS:GO actions (%1). They were retargeted and exported into CS2 AnimationList, but stock CS2 cannot override individual worldmodel.vnmgraph clips per model.</source>
+        <translation>模型包含与 CS:GO 官方动作同名的本地序列（%1）。已重定向并导出至 CS2 AnimationList，但原版 CS2 无法按单模型覆盖 worldmodel.vnmgraph 中的官方动作。</translation>
     </message>
 </context>
 <context>
@@ -3469,7 +3475,7 @@ Failed: %5</source>
     <message>
         <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1428"/>
         <source>Failed to parse VMT &apos;%1&apos;: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">解析 VMT“%1”失败：%2</translation>
     </message>
     <message>
         <location filename="../src/Workflow/Material/MaterialConvertWorkflow.cpp" line="1466"/>
@@ -4198,87 +4204,91 @@ Failed: %5</source>
         <translation>模型“%1”的人物骨架重定向失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="647"/>
         <source>Retargeted character &apos;%1&apos; (%2 mapped bones, %3 constraints, %4 jiggle bones).</source>
-        <translation>已完成人物“%1”的骨架重定向（%2 根映射骨骼，%3 条约束，%4 根摇晃骨骼）。</translation>
+        <translation type="vanished">已完成人物“%1”的骨架重定向（%2 根映射骨骼，%3 条约束，%4 根摇晃骨骼）。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="674"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="647"/>
+        <source>Retargeted character &apos;%1&apos; (%2 mapped bones, %3 constraints, %4 jiggle bones, %5 custom animations).</source>
+        <translation>已重定向人物模型“%1”（%2 根映射骨骼，%3 条约束，%4 根摇晃骨骼，%5 条自制动画）。</translation>
+    </message>
+    <message>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="675"/>
         <source>Resolving model materials and skin families...</source>
         <translation>正在解析模型材质与皮肤族...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="796"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="797"/>
         <source>Converting %1 model material(s)...</source>
         <translation>正在转换 %1 个模型材质...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="835"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="836"/>
         <source>Model material conversion reported failure: %1</source>
         <translation>模型材质转换失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="844"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="845"/>
         <source>Model material conversion is skipped; skipping resourcecompiler compilation for exported .vmdl files.</source>
         <translation>已跳过模型材质转换，将跳过导出 .vmdl 文件的 resourcecompiler 编译。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="882"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="883"/>
         <source>[%1] Material(s) unavailable in CS2 resources (%2); skipping resourcecompiler compilation for this model.</source>
         <translation>[%1] 材质在 CS2 资源中不可用（%2），已跳过该模型的 resourcecompiler 编译。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="907"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="908"/>
         <source>Writing FBX &amp; VMDL (%1/%2): %3</source>
         <translation>正在写出 FBX 与 VMDL（%1/%2）：%3</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="993"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="994"/>
         <source>Invalid output path for mesh FBX: %1</source>
         <translation>网格 FBX 输出路径无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1010"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1011"/>
         <source>Failed to write mesh FBX &apos;%1&apos;: %2</source>
         <translation>写出网格 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1056"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1057"/>
         <source>Failed to write physics FBX &apos;%1&apos;: %2</source>
         <translation>写出物理 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1096"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1097"/>
         <source>Failed to write animation FBX &apos;%1&apos;: %2</source>
         <translation>写出动画 FBX“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1109"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1110"/>
         <source>Invalid output path for VMDL: %1</source>
         <translation>VMDL 输出路径无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1118"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1119"/>
         <source>Failed to write VMDL &apos;%1&apos;: %2</source>
         <translation>写出 VMDL“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1145"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1146"/>
         <source>Compiling %1 resource(s) via resourcecompiler...</source>
         <translation>正在通过 resourcecompiler 编译 %1 个资源...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1167"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1168"/>
         <source>Resource compilation failed: %1</source>
         <translation>资源编译失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1190"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1193"/>
         <source>All %1 requested model(s) failed to import.</source>
         <translation>请求的全部 %1 个模型均导入失败。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1197"/>
+        <location filename="../src/Workflow/Model/ModelImportWorkflow.cpp" line="1200"/>
         <source>Model import completed: %1 converted, %2 skipped native, %3 failed.</source>
         <translation>模型导入完成：成功转换 %1 个，跳过 CS2 原生 %2 个，失败 %3 个。</translation>
     </message>
@@ -4992,37 +5002,37 @@ Failed: %5</source>
         <translation>正在导入 %1 个粒子依赖模型...</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1623"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1622"/>
         <source>Particle model import warning: %1</source>
         <translation>粒子模型导入警告：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1649"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1648"/>
         <source>Translating particle system (%1/%2): %3</source>
         <translation>正在转换粒子系统（%1/%2）：%3</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1663"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1662"/>
         <source>Failed to translate particle system &apos;%1&apos;: %2</source>
         <translation>转换粒子系统“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1681"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1680"/>
         <source>Invalid output path for VPCF: %1</source>
         <translation>无效的 VPCF 输出路径：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1691"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1690"/>
         <source>Failed to write VPCF &apos;%1&apos;: %2</source>
         <translation>写入 VPCF“%1”失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1725"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1724"/>
         <source>Compiling %1 generated resource(s)</source>
         <translation>正在编译 %1 个生成的资源</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1782"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1781"/>
         <source>Particle system failed to compile: %1</source>
         <translation>粒子系统编译失败：%1</translation>
     </message>
@@ -5040,8 +5050,8 @@ Failed: %5</source>
         <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1490"/>
         <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1564"/>
         <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1594"/>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1644"/>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1751"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1643"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1750"/>
         <source>Particle import was cancelled</source>
         <translation>粒子导入已取消</translation>
     </message>
@@ -5082,7 +5092,7 @@ Failed: %5</source>
         <translation type="vanished">PCF &apos;%1&apos; 转换失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1713"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1712"/>
         <source>No .vpcf files were generated from the selected PCF files</source>
         <translation>未能从所选 PCF 文件中生成任何 .vpcf 文件</translation>
     </message>
@@ -5119,17 +5129,17 @@ Failed: %5</source>
         <translation type="vanished">资源编译失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1793"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1792"/>
         <source>No particle resources were successfully compiled</source>
         <translation>未能成功编译任何粒子资源</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1808"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1807"/>
         <source>Native particle import summary: %1 compiled, %2 failed, %3 cascaded, %4 texture(s) exported (%5 CS2 native reused), %6 model(s) converted (%7 CS2 native reused).</source>
         <translation>原生粒子导入汇总：成功编译 %1 个，失败 %2 个，级联导出 %3 个，导出贴图 %4 张（复用 CS2 原生 %5 张），转换模型 %6 个（复用 CS2 原生 %7 个）。</translation>
     </message>
     <message>
-        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1821"/>
+        <location filename="../src/Workflow/Particle/ParticleImportWorkflow.cpp" line="1820"/>
         <source>Particle import and compilation completed successfully</source>
         <translation>粒子导入与编译成功完成</translation>
     </message>
