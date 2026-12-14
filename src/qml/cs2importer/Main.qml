@@ -66,6 +66,9 @@ ApplicationWindow {
         function onMapModelsScanned(entries, extraPackArchives, warnings) {
             modelTab.addMapEntries(entries, extraPackArchives)
         }
+        function onMapParticlesScanned(entries, extraPackArchives, warnings) {
+            particleTab.addMapEntries(entries, extraPackArchives)
+        }
         function onMaterialSourcesScanned(acceptedPaths) {
             materialTab.addFiles(acceptedPaths)
         }
@@ -262,6 +265,22 @@ ApplicationWindow {
         title: qsTr("Select Particle Folder")
         onAccepted: {
             particleTab.addFolder(window.fileUrlToNativePath(selectedFolder))
+        }
+    }
+
+    FileDialog {
+        id: particleMapFileDialog
+        title: qsTr("Select BSP Map Files")
+        nameFilters: ["BSP map files (*.bsp)", "All files (*.*)"]
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            let paths = []
+            for (let i = 0; i < selectedFiles.length; ++i) {
+                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
+            }
+            if (window.mainController && paths.length > 0) {
+                window.mainController.scanMapParticles(paths)
+            }
         }
     }
 
@@ -614,6 +633,7 @@ ApplicationWindow {
 
                 onRequestBrowsePcf: pcfFileDialog.open()
                 onRequestBrowsePcfFolder: pcfFolderDialog.open()
+                onRequestBrowseMap: particleMapFileDialog.open()
                 onEmptyFolderEncountered: window.showEmptyFolderAlert(".pcf")
             }
 

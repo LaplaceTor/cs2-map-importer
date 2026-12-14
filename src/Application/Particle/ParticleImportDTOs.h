@@ -11,6 +11,8 @@ namespace Application::Particle {
  */
 struct ParticleImportRequest : public Common::BaseImportRequest {
     QStringList sourcePcfPaths;
+    /// Optional additional pack archives (e.g., source .bsp Pakfiles scanned via Map button).
+    QStringList extraPackArchives;
     bool allowDepthBlend = true;
     bool disableDiffuse = false;
 
@@ -19,6 +21,27 @@ struct ParticleImportRequest : public Common::BaseImportRequest {
     }
 
     bool operator==(const ParticleImportRequest& other) const = default;
+};
+
+/**
+ * @brief Request DTO for scanning BSP map particle manifests and embedded PCFs.
+ */
+struct MapParticleScanRequest {
+    QStringList mapPaths;
+
+    bool operator==(const MapParticleScanRequest& other) const = default;
+};
+
+/**
+ * @brief Result DTO returned by ParticleImportService::scanMapParticlesAsync.
+ */
+struct MapParticleScanResultDTO {
+    QStringList pcfRelativePaths;
+    QStringList extraPackArchives;
+    QStringList warnings;
+    int scannedMapCount = 0;
+
+    bool operator==(const MapParticleScanResultDTO& other) const = default;
 };
 
 /**

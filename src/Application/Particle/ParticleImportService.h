@@ -44,6 +44,7 @@ public:
     using WorkflowRunner = std::function<Core::Result<ParticleImportResult>(
         const ParticleImportRequest&,
         const Core::Async::CancellationToken&)>;
+    using MapScanCallback = std::function<void(const Core::Result<MapParticleScanResultDTO>&)>;
 
     /**
      * @brief Factory method: creates a new ParticleImportService managed by std::shared_ptr.
@@ -75,14 +76,32 @@ public:
         std::function<void(const Core::Result<ParticleImportResult>&)> callback);
 
     /**
+     * @brief Asynchronously scans selected Source 1 BSP map files for particle manifests
+     *        (*_particles.txt) and embedded .pcf files using a system background task.
+     */
+    [[nodiscard]] Async::TaskHandle scanMapParticlesAsync(
+        const MapParticleScanRequest& request,
+        MapScanCallback callback);
+
+    /**
      * @brief Requests cancellation of the currently active import operation.
      */
     void cancelCurrentImport();
 
     /**
+     * @brief Requests cancellation of the currently active BSP particle map scan.
+     */
+    void cancelCurrentMapScan();
+
+    /**
      * @brief Returns true if an import operation is currently in progress.
      */
     bool isImporting() const;
+
+    /**
+     * @brief Returns true if a BSP map particle scan is currently in progress.
+     */
+    bool isScanningMap() const noexcept;
 
     /**
      * @brief Injects a custom workflow runner for testing.
@@ -97,6 +116,7 @@ public:
 
 signals:
     void isImportingChanged(bool isImporting);
+    void isScanningMapChanged(bool isScanningMap);
 
 private:
     Core::Result<ParticleImportResult> executeImport(
@@ -107,7 +127,9 @@ private:
     WorkflowRunner m_workflowRunner;
     mutable std::mutex m_mutex;
     Async::TaskHandle m_activeTaskHandle;
+    Async::TaskHandle m_activeScanHandle;
     std::atomic<int> m_activeImportsCount{0};
+    std::atomic<bool> m_isScanningMap{false};
 };
 
 } // namespace Application::Particle

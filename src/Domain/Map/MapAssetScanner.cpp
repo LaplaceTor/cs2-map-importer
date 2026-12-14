@@ -7,6 +7,8 @@
 #include <QSet>
 #include <QStringView>
 
+#include <algorithm>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -18,6 +20,7 @@
 #include "Domain/Bsp/Internal/BspFileReader.h"
 #include "Domain/Bsp/Internal/BspStructs.h"
 #include "Domain/Bsp/Internal/TextureSource.h"
+#include "Domain/Package/PackArchive.h"
 
 namespace Domain::Map {
 
@@ -1065,6 +1068,214 @@ Core::Result<MapModelScanResult> MapAssetScanner::scanBspModels(
         }
 
         return Core::Result<MapModelScanResult>::success(std::move(result));
+    }, guardCtx);
+}
+
+namespace {
+
+QString normalizeManifestPcfPath(QString raw)
+{
+    raw = raw.trimmed();
+    // Strip Source 1 precache prefix ('!') used in particles_manifest.txt / <map>_particles.txt
+    while (raw.startsWith(QLatin1Char('!'))) {
+        raw.remove(0, 1);
+        raw = raw.trimmed();
+    }
+    raw.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    while (raw.startsWith(QLatin1String("./"))) {
+        raw.remove(0, 2);
+    }
+    while (raw.startsWith(QLatin1Char('/'))) {
+        raw.remove(0, 1);
+    }
+    if (raw.isEmpty() || hasUnsafePathToken(raw)) {
+        return {};
+    }
+    if (!raw.endsWith(QLatin1String(".pcf"), Qt::CaseInsensitive)) {
+        return {};
+    }
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(raw, u"particles/", u".pcf");
+}
+
+void parseParticleManifestBytes(
+    const QByteArray& rawBytes,
+    const QString& sourceLabel,
+    QSet<QString>& seenPcfs,
+    MapParticleScanResult& result)
+{
+    QByteArray utf8 = rawBytes;
+    if (utf8.startsWith("\xEF\xBB\xBF")) {
+        utf8.remove(0, 3);
+    }
+
+    Core::KeyValues::KeyValuesReadOptions kvOpts;
+    kvOpts.unescapeStrings = false;
+    kvOpts.supportConditionals = true;
+    kvOpts.stopUnquotedAtBraces = true;
+
+    Core::KeyValues::KeyValuesReader reader(utf8, kvOpts);
+    while (true) {
+        auto evRes = reader.readNext();
+        if (evRes.isFailure()) {
+            result.warnings.append(
+                QCoreApplication::translate("MapAssetScanner", "Partial parse warning in '%1': %2")
+                    .arg(sourceLabel, evRes.message()));
+            break;
+        }
+        const auto ev = evRes.value();
+        if (ev == Core::KeyValues::KeyValuesEventType::EndOfDocument) {
+            break;
+        }
+        if (ev == Core::KeyValues::KeyValuesEventType::Property
+            && reader.name().trimmed().compare(QStringLiteral("file"), Qt::CaseInsensitive) == 0) {
+            const QString norm = normalizeManifestPcfPath(reader.value());
+            if (!norm.isEmpty() && !seenPcfs.contains(norm)) {
+                seenPcfs.insert(norm);
+                result.pcfRelativePaths.append(norm);
+            }
+        }
+    }
+}
+
+QByteArray bytesToQByteArray(const std::vector<std::byte>& bytes)
+{
+    if (bytes.empty()) {
+        return {};
+    }
+    QByteArray out(static_cast<qsizetype>(bytes.size()), Qt::Uninitialized);
+    std::memcpy(out.data(), bytes.data(), bytes.size());
+    return out;
+}
+
+} // namespace
+
+Core::Result<MapParticleScanResult> MapAssetScanner::scanBspParticles(
+    const Core::Path::FilesystemPath& bspPath,
+    const MapParticleScanOptions& options)
+{
+    if (options.token.isCancelled()) {
+        return Core::Result<MapParticleScanResult>::cancelled(
+            QCoreApplication::translate("MapAssetScanner", "Map particle scan was cancelled"));
+    }
+    if (bspPath.isEmpty() || !bspPath.exists() || !bspPath.isFile()) {
+        return Core::Result<MapParticleScanResult>::failure(
+            Core::Error::ErrorCode::FileNotFound,
+            QCoreApplication::translate("MapAssetScanner", "BSP file does not exist: %1").arg(bspPath.toString()),
+            bspPath.toString());
+    }
+
+    const QString ext = bspPath.extension().toLower();
+    if (ext != QStringLiteral(".bsp") && ext != QStringLiteral("bsp")) {
+        return Core::Result<MapParticleScanResult>::failure(
+            Core::Error::ErrorCode::InvalidArgument,
+            QCoreApplication::translate("MapAssetScanner", "Only BSP map files are supported for particle scanning: %1")
+                .arg(bspPath.fileName()),
+            bspPath.toString());
+    }
+
+    Core::Error::ExecutionContext guardCtx{
+        .stage = QStringLiteral("Scanning BSP map particles"),
+        .resourcePath = bspPath.toString()
+    };
+
+    return Core::Error::ExecutionGuard::guard([&]() -> Core::Result<MapParticleScanResult> {
+        auto archiveRes = Domain::Package::PackArchive::open(bspPath, options.token);
+        if (archiveRes.isCancelled()) {
+            return Core::Result<MapParticleScanResult>::cancelled(archiveRes.message());
+        }
+        if (archiveRes.isFailure()) {
+            return Core::Result<MapParticleScanResult>::failure(archiveRes.error(), archiveRes.message());
+        }
+
+        const QFileInfo bspInfo(bspPath.toString());
+        const QString mapStem = bspInfo.completeBaseName();
+        const QString expectedManifestLower = QStringLiteral("maps/%1_particles.txt").arg(mapStem).toLower();
+
+        MapParticleScanResult result;
+        result.isBsp = true;
+        QSet<QString> seenPcfs;
+
+        const auto& archive = archiveRes.value();
+        auto entriesRes = archive.listEntries();
+        if (entriesRes.isSuccess()) {
+            QStringList exactManifests;
+            QStringList otherManifests;
+            QStringList packedPcfs;
+
+            for (const QString& rawEntry : entriesRes.value()) {
+                QString entry = rawEntry;
+                entry.replace(QLatin1Char('\\'), QLatin1Char('/'));
+                const QString lower = entry.toLower();
+                if (lower == expectedManifestLower) {
+                    exactManifests.append(rawEntry);
+                } else if (lower.endsWith(QLatin1String("_particles.txt"))) {
+                    otherManifests.append(rawEntry);
+                } else if (lower.endsWith(QLatin1String(".pcf"))) {
+                    packedPcfs.append(rawEntry);
+                }
+            }
+
+            otherManifests.sort(Qt::CaseInsensitive);
+            packedPcfs.sort(Qt::CaseInsensitive);
+
+            QStringList allManifests = exactManifests;
+            allManifests.append(otherManifests);
+
+            // 1. Parse particle manifest txt entries embedded inside the BSP PakFile
+            for (const QString& manifestEntry : allManifests) {
+                if (options.token.isCancelled()) {
+                    return Core::Result<MapParticleScanResult>::cancelled(
+                        QCoreApplication::translate("MapAssetScanner", "Map particle scan was cancelled"));
+                }
+                auto dataRes = archive.readEntry(manifestEntry);
+                if (dataRes.isSuccess()) {
+                    parseParticleManifestBytes(bytesToQByteArray(dataRes.value()), manifestEntry, seenPcfs, result);
+                    result.manifestsParsed += 1;
+                } else {
+                    result.warnings.append(
+                        QCoreApplication::translate("MapAssetScanner", "Failed to read embedded manifest '%1': %2")
+                            .arg(manifestEntry, dataRes.message()));
+                }
+            }
+
+            // 2. Also parse a sibling <map>_particles.txt next to the .bsp on disk if present
+            const Core::Path::FilesystemPath siblingManifest =
+                Core::Path::FilesystemPath(bspInfo.absolutePath())
+                / QStringLiteral("%1_particles.txt").arg(mapStem);
+            if (siblingManifest.exists() && siblingManifest.isFile()) {
+                QFile file(siblingManifest.toString());
+                if (file.open(QIODevice::ReadOnly)) {
+                    parseParticleManifestBytes(file.readAll(), siblingManifest.fileName(), seenPcfs, result);
+                    result.manifestsParsed += 1;
+                }
+            }
+
+            // 3. Merge any custom .pcf files packed directly inside the BSP PakFile
+            for (const QString& packedPcf : packedPcfs) {
+                const QString norm = normalizeManifestPcfPath(packedPcf);
+                if (!norm.isEmpty()) {
+                    result.packedPcfCount += 1;
+                    if (!seenPcfs.contains(norm)) {
+                        seenPcfs.insert(norm);
+                        result.pcfRelativePaths.append(norm);
+                    }
+                }
+            }
+        } else {
+            // Fallback: still check sibling <map>_particles.txt on disk
+            const Core::Path::FilesystemPath siblingManifest =
+                Core::Path::FilesystemPath(bspInfo.absolutePath())
+                / QStringLiteral("%1_particles.txt").arg(mapStem);
+            if (siblingManifest.exists() && siblingManifest.isFile()) {
+                QFile file(siblingManifest.toString());
+                if (file.open(QIODevice::ReadOnly)) {
+                    parseParticleManifestBytes(file.readAll(), siblingManifest.fileName(), seenPcfs, result);
+                    result.manifestsParsed += 1;
+                }
+            }
+        }
+
+        return Core::Result<MapParticleScanResult>::success(std::move(result));
     }, guardCtx);
 }
 

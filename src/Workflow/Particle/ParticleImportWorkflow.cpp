@@ -827,7 +827,7 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
             QCoreApplication::translate("ParticleImportWorkflow", "Particle import was cancelled"));
     }
 
-    if (options.sourcePcfPaths.empty()) {
+    if (options.sourcePcfPaths.empty() && options.pcfRelativePaths.isEmpty()) {
         return Core::Result<ParticleImportWorkflowResult>::failure(
             Core::Error::ErrorCode::InvalidArgument,
             QCoreApplication::translate("ParticleImportWorkflow", "No source PCF files specified"));
@@ -869,15 +869,53 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
     QHash<QString, QString> systemVpcfPathMap; // lowercase systemName -> target .vpcf relPath
     QSet<QString> exportedSystemKeys;
 
-    const int totalPcfCount = static_cast<int>(options.sourcePcfPaths.size());
+    struct InputPcfItem {
+        bool isRelative = false;
+        FilesystemPath diskPath;
+        QString relativePath;
+        QString displayLabel;
+    };
+
+    QVector<InputPcfItem> inputPcfs;
+    inputPcfs.reserve(static_cast<qsizetype>(options.sourcePcfPaths.size()) + options.pcfRelativePaths.size());
+    for (const auto& diskPcf : options.sourcePcfPaths) {
+        if (!diskPcf.isEmpty()) {
+            InputPcfItem item;
+            item.isRelative = false;
+            item.diskPath = diskPcf;
+            item.displayLabel = QFileInfo(diskPcf.toString()).fileName();
+            inputPcfs.append(std::move(item));
+        }
+    }
+    QSet<QString> seenRelPcfs;
+    for (const QString& rawRel : options.pcfRelativePaths) {
+        const QString normRel = AssetPath::normalizeAssetRelativePath(rawRel, u"particles/", u".pcf");
+        if (!normRel.isEmpty() && !seenRelPcfs.contains(normRel)) {
+            seenRelPcfs.insert(normRel);
+            InputPcfItem item;
+            item.isRelative = true;
+            item.relativePath = normRel;
+            item.displayLabel = QFileInfo(normRel).fileName();
+            inputPcfs.append(std::move(item));
+        }
+    }
+
+    if (inputPcfs.isEmpty()) {
+        return Core::Result<ParticleImportWorkflowResult>::failure(
+            Core::Error::ErrorCode::InvalidArgument,
+            QCoreApplication::translate("ParticleImportWorkflow", "No source PCF files specified"));
+    }
+
+    const int totalPcfCount = static_cast<int>(inputPcfs.size());
     for (int i = 0; i < totalPcfCount; ++i) {
         if (context.isCancelled()) {
             return Core::Result<ParticleImportWorkflowResult>::cancelled(
                 QCoreApplication::translate("ParticleImportWorkflow", "Particle import was cancelled"));
         }
 
-        const FilesystemPath& pcfPath = options.sourcePcfPaths[static_cast<std::size_t>(i)];
-        const QString pcfFileName = QFileInfo(pcfPath.toString()).fileName();
+        const InputPcfItem& pcfItem = inputPcfs[i];
+        const QString& pcfFileName = pcfItem.displayLabel;
+        const QString sourceId = pcfItem.isRelative ? pcfItem.relativePath : pcfItem.diskPath.toString();
         context.updateCurrentMessage(
             QCoreApplication::translate("ParticleImportWorkflow", "Parsing PCF (%1/%2): %3")
                 .arg(i + 1)
@@ -885,24 +923,48 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
                 .arg(pcfFileName));
 
         QByteArray pcfBytes;
-        if (!readDiskFileBytes(pcfPath, pcfBytes)) {
+        if (pcfItem.isRelative) {
+            auto readRes = readAssetBytes(
+                pcfItem.relativePath,
+                localSearchRoots,
+                options.extraPackArchives,
+                searchTargets,
+                pool,
+                options.vpkIndex.get(),
+                context.token());
+            if (readRes.isCancelled()) {
+                return Core::Result<ParticleImportWorkflowResult>::cancelled(
+                    QCoreApplication::translate("ParticleImportWorkflow", "Particle import was cancelled"));
+            }
+            if (readRes.isFailure()) {
+                const QString warnMsg = QCoreApplication::translate(
+                    "ParticleImportWorkflow", "Failed to read PCF asset '%1': %2")
+                    .arg(pcfItem.relativePath, readRes.message());
+                context.warning(warnMsg);
+                workflowResult.warnings.append(warnMsg);
+                workflowResult.failedPcfFiles.append(sourceId);
+                workflowResult.totalFailed += 1;
+                continue;
+            }
+            pcfBytes = std::move(readRes.value());
+        } else if (!readDiskFileBytes(pcfItem.diskPath, pcfBytes)) {
             const QString warnMsg = QCoreApplication::translate(
-                "ParticleImportWorkflow", "Failed to read PCF file: %1").arg(pcfPath.toString());
+                "ParticleImportWorkflow", "Failed to read PCF file: %1").arg(pcfItem.diskPath.toString());
             context.warning(warnMsg);
             workflowResult.warnings.append(warnMsg);
-            workflowResult.failedPcfFiles.append(pcfPath.toString());
+            workflowResult.failedPcfFiles.append(sourceId);
             workflowResult.totalFailed += 1;
             continue;
         }
 
-        auto parseRes = PcfParser::parse(asByteSpan(pcfBytes), pcfPath.toString());
+        auto parseRes = PcfParser::parse(asByteSpan(pcfBytes), sourceId);
         if (parseRes.isFailure()) {
             const QString warnMsg = QCoreApplication::translate(
                 "ParticleImportWorkflow", "Failed to parse PCF '%1': %2")
                 .arg(pcfFileName, parseRes.message());
             context.warning(warnMsg);
             workflowResult.warnings.append(warnMsg);
-            workflowResult.failedPcfFiles.append(pcfPath.toString());
+            workflowResult.failedPcfFiles.append(sourceId);
             workflowResult.totalFailed += 1;
             continue;
         }
@@ -919,7 +981,7 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
                 "ParticleImportWorkflow", "PCF '%1' contains no particle systems").arg(pcfFileName);
             context.warning(warnMsg);
             workflowResult.warnings.append(warnMsg);
-            workflowResult.failedPcfFiles.append(pcfPath.toString());
+            workflowResult.failedPcfFiles.append(sourceId);
             workflowResult.totalFailed += 1;
             continue;
         }
@@ -929,7 +991,7 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
             if (sysKey.isEmpty() || exportedSystemKeys.contains(sysKey)) {
                 continue;
             }
-            const QString targetVpcf = computeTargetVpcfRelPath(pcfPath.toString(), sys.name);
+            const QString targetVpcf = computeTargetVpcfRelPath(sourceId, sys.name);
             if (targetVpcf.isEmpty()) {
                 continue;
             }

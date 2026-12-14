@@ -59,6 +59,10 @@ public:
         const QStringList& rawPaths,
         const QStringList& allowedExtensions) const;
 
+    Q_INVOKABLE void scanMapParticles(
+        const QStringList& mapPaths
+    );
+
     Q_INVOKABLE void startParticleImport(
         const QString& source1GameDir,
         const QString& cs2BaseDir,
@@ -67,7 +71,8 @@ public:
         bool allowDepthBlend,
         bool disableDiffuse,
         const QString& s1GameType = QString(),
-        const QString& s1GameInfoDir = QString()
+        const QString& s1GameInfoDir = QString(),
+        const QStringList& extraPackArchives = QStringList()
     );
 
     Q_INVOKABLE void scanMapMaterials(
@@ -160,6 +165,10 @@ signals:
         const QStringList& extraPackArchives,
         const QStringList& warnings);
     void mapModelsScanned(
+        const QStringList& entries,
+        const QStringList& extraPackArchives,
+        const QStringList& warnings);
+    void mapParticlesScanned(
         const QStringList& entries,
         const QStringList& extraPackArchives,
         const QStringList& warnings);

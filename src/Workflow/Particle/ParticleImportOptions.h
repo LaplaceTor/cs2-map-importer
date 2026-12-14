@@ -21,6 +21,9 @@ struct ParticleImportOptions {
     Core::Path::FilesystemPath cs2BaseDir;
     QString addonName;
     std::vector<Core::Path::FilesystemPath> sourcePcfPaths;
+    /// Optional game-relative PCF paths (e.g., "particles/burning_fx.pcf" scanned from a BSP manifest)
+    /// resolved via localSearchRoots -> extraPackArchives -> searchTargets + vpkIndex.
+    QStringList pcfRelativePaths;
     bool allowDepthBlend = true;
     bool disableDiffuse = false;
     Core::Path::FilesystemPath resourceCompilerExe;

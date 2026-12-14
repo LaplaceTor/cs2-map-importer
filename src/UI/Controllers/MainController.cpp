@@ -193,6 +193,61 @@ void MainController::startImport() {
     );
 }
 
+void MainController::scanMapParticles(
+    const QStringList& mapPaths
+) {
+    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || mapPaths.isEmpty()) {
+        return;
+    }
+
+    if (!m_particleImportService) {
+        emit alertRequested(
+            QCoreApplication::translate("MainController", "Map Scan Failed"),
+            QCoreApplication::translate("MainController", "Particle import service is not available."));
+        return;
+    }
+
+    Application::Particle::MapParticleScanRequest request;
+    request.mapPaths = mapPaths;
+
+    m_isScanningMap = true;
+    emit isScanningMapChanged();
+
+    QPointer<MainController> self(this);
+    (void)m_particleImportService->scanMapParticlesAsync(
+        request,
+        [self](const Core::Result<Application::Particle::MapParticleScanResultDTO>& result) {
+            if (!self) {
+                return;
+            }
+            self->m_isScanningMap = false;
+            emit self->isScanningMapChanged();
+
+            if (result.isCancelled()) {
+                return;
+            }
+            if (result.isFailure()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "Map Scan Failed"),
+                    result.message().isEmpty()
+                        ? QCoreApplication::translate("MainController", "Failed to scan particles from the selected BSP map file(s).")
+                        : result.message());
+                return;
+            }
+
+            const auto& data = result.value();
+            if (data.pcfRelativePaths.isEmpty()) {
+                emit self->alertRequested(
+                    QCoreApplication::translate("MainController", "No Particles Found"),
+                    QCoreApplication::translate("MainController", "No particle manifest (*_particles.txt) or embedded .pcf files were found in the selected BSP map file(s)."));
+                return;
+            }
+
+            emit self->mapParticlesScanned(data.pcfRelativePaths, data.extraPackArchives, data.warnings);
+        }
+    );
+}
+
 void MainController::startParticleImport(
     const QString& source1GameDir,
     const QString& cs2BaseDir,
@@ -201,7 +256,8 @@ void MainController::startParticleImport(
     bool allowDepthBlend,
     bool disableDiffuse,
     const QString& s1GameType,
-    const QString& s1GameInfoDir
+    const QString& s1GameInfoDir,
+    const QStringList& extraPackArchives
 ) {
     if (m_isProcessing) {
         return;
@@ -217,6 +273,7 @@ void MainController::startParticleImport(
     request.cs2BaseDir = cs2BaseDir;
     request.addonName = addonName;
     request.sourcePcfPaths = sourcePcfPaths;
+    request.extraPackArchives = extraPackArchives;
     request.allowDepthBlend = allowDepthBlend;
     request.disableDiffuse = disableDiffuse;
     request.gameId = s1GameType;
@@ -676,6 +733,9 @@ void MainController::startModelImport(
 void MainController::stopImport() {
     if (m_particleImportService && m_particleImportService->isImporting()) {
         m_particleImportService->cancelCurrentImport();
+    }
+    if (m_particleImportService && m_particleImportService->isScanningMap()) {
+        m_particleImportService->cancelCurrentMapScan();
     }
     if (m_materialConvertService && m_materialConvertService->isConverting()) {
         m_materialConvertService->cancelCurrentConversion();
