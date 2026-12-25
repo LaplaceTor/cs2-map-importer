@@ -12,172 +12,13 @@
 #include <QSet>
 
 #include "Core/Error/ErrorCode.h"
+#include "Domain/Model/Internal/ModelMath.h"
 
 namespace Domain::Model {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kRadToDeg = 180.0 / kPi;
-constexpr double kDegToRad = kPi / 180.0;
-
-// ============================================================================
-// 3D Transform Math (Double Precision)
-// ============================================================================
-
-struct Vec3d {
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
-};
-
-struct Quatd {
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
-    double w = 1.0;
-};
-
-struct Transformd {
-    Vec3d pos;
-    Quatd quat;
-};
-
-Vec3d vecAdd(const Vec3d& a, const Vec3d& b) noexcept
-{
-    return {a.x + b.x, a.y + b.y, a.z + b.z};
-}
-
-Vec3d vecSub(const Vec3d& a, const Vec3d& b) noexcept
-{
-    return {a.x - b.x, a.y - b.y, a.z - b.z};
-}
-
-Quatd quatNormalize(const Quatd& q) noexcept
-{
-    const double len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
-    if (len < 1e-12) {
-        return {0.0, 0.0, 0.0, 1.0};
-    }
-    const double inv = 1.0 / len;
-    return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
-}
-
-Quatd quatConj(const Quatd& q) noexcept
-{
-    return {-q.x, -q.y, -q.z, q.w};
-}
-
-Quatd quatMul(const Quatd& a, const Quatd& b) noexcept
-{
-    return {
-        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-    };
-}
-
-Vec3d quatRotateVec(const Quatd& q, const Vec3d& v) noexcept
-{
-    const Quatd qv{v.x, v.y, v.z, 0.0};
-    const Quatd r = quatMul(quatMul(q, qv), quatConj(q));
-    return {r.x, r.y, r.z};
-}
-
-Transformd transformCompose(const Transformd& parent, const Transformd& local) noexcept
-{
-    return {
-        vecAdd(parent.pos, quatRotateVec(parent.quat, local.pos)),
-        quatNormalize(quatMul(parent.quat, local.quat)),
-    };
-}
-
-Transformd transformRelative(const Transformd& parentWorld, const Transformd& childWorld) noexcept
-{
-    const Quatd invQ = quatConj(quatNormalize(parentWorld.quat));
-    Quatd relQ = quatNormalize(quatMul(invQ, childWorld.quat));
-    if (relQ.w < 0.0) {
-        relQ = {-relQ.x, -relQ.y, -relQ.z, -relQ.w};
-    }
-    const Vec3d relP = quatRotateVec(invQ, vecSub(childWorld.pos, parentWorld.pos));
-    return {relP, relQ};
-}
-
-void quatToRotMatrix3x3(const Quatd& qIn, double m[3][3]) noexcept
-{
-    const Quatd q = quatNormalize(qIn);
-    const double xx = q.x * q.x;
-    const double yy = q.y * q.y;
-    const double zz = q.z * q.z;
-    const double xy = q.x * q.y;
-    const double xz = q.x * q.z;
-    const double yz = q.y * q.z;
-    const double wx = q.w * q.x;
-    const double wy = q.w * q.y;
-    const double wz = q.w * q.z;
-
-    m[0][0] = 1.0 - 2.0 * (yy + zz);
-    m[0][1] = 2.0 * (xy - wz);
-    m[0][2] = 2.0 * (xz + wy);
-
-    m[1][0] = 2.0 * (xy + wz);
-    m[1][1] = 1.0 - 2.0 * (xx + zz);
-    m[1][2] = 2.0 * (yz - wx);
-
-    m[2][0] = 2.0 * (xz - wy);
-    m[2][1] = 2.0 * (yz + wx);
-    m[2][2] = 1.0 - 2.0 * (xx + yy);
-}
-
-std::array<float, 3> quatToEulerXyzRad(const Quatd& q) noexcept
-{
-    double r[3][3];
-    quatToRotMatrix3x3(q, r);
-
-    const double sy = -r[2][0];
-    double rx = 0.0;
-    double ry = 0.0;
-    double rz = 0.0;
-
-    if (sy >= 1.0 - 1e-6) {
-        ry = kPi * 0.5;
-        rx = std::atan2(r[0][1], r[1][1]);
-        rz = 0.0;
-    } else if (sy <= -1.0 + 1e-6) {
-        ry = -kPi * 0.5;
-        rx = std::atan2(-r[0][1], r[1][1]);
-        rz = 0.0;
-    } else {
-        ry = std::asin(sy);
-        rx = std::atan2(r[2][1], r[2][2]);
-        rz = std::atan2(r[1][0], r[0][0]);
-    }
-
-    return {static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rz)};
-}
-
-std::array<float, 3> quatToEulerXyzDeg(const Quatd& q) noexcept
-{
-    const auto rad = quatToEulerXyzRad(q);
-    return {
-        static_cast<float>(static_cast<double>(rad[0]) * kRadToDeg),
-        static_cast<float>(static_cast<double>(rad[1]) * kRadToDeg),
-        static_cast<float>(static_cast<double>(rad[2]) * kRadToDeg),
-    };
-}
-
-Quatd eulerXyzDegToQuat(const std::array<float, 3>& deg) noexcept
-{
-    const double hx = static_cast<double>(deg[0]) * kDegToRad * 0.5;
-    const double hy = static_cast<double>(deg[1]) * kDegToRad * 0.5;
-    const double hz = static_cast<double>(deg[2]) * kDegToRad * 0.5;
-
-    const Quatd qx{std::sin(hx), 0.0, 0.0, std::cos(hx)};
-    const Quatd qy{0.0, std::sin(hy), 0.0, std::cos(hy)};
-    const Quatd qz{0.0, 0.0, std::sin(hz), std::cos(hz)};
-    return quatNormalize(quatMul(quatMul(qz, qy), qx));
-}
+using namespace Internal;
 
 bool isBoilerplatePlayerSequence(const ModelSequence& seq, const QStringList& includeModelPaths)
 {
@@ -522,66 +363,12 @@ QVector<ModelSequence> retargetCustomSequences(
 
 std::vector<Transformd> computeWorldTransforms(const QVector<ModelBone>& bones)
 {
-    const int n = bones.size();
-    std::vector<Transformd> world(static_cast<size_t>(n));
-    std::vector<uint8_t> computed(static_cast<size_t>(n), 0);
-
-    auto resolve = [&](auto& self, int idx, int depth) -> Transformd {
-        if (idx < 0 || idx >= n) {
-            return {};
-        }
-        if (computed[static_cast<size_t>(idx)]) {
-            return world[static_cast<size_t>(idx)];
-        }
-        const ModelBone& b = bones[idx];
-        const Transformd local{
-            {b.pos[0], b.pos[1], b.pos[2]},
-            quatNormalize({b.quat[0], b.quat[1], b.quat[2], b.quat[3]}),
-        };
-        if (b.parentIndex >= 0 && b.parentIndex < n && b.parentIndex != idx && depth < n) {
-            const Transformd parentW = self(self, b.parentIndex, depth + 1);
-            world[static_cast<size_t>(idx)] = transformCompose(parentW, local);
-        } else {
-            world[static_cast<size_t>(idx)] = local;
-        }
-        computed[static_cast<size_t>(idx)] = 1;
-        return world[static_cast<size_t>(idx)];
-    };
-
-    for (int i = 0; i < n; ++i) {
-        resolve(resolve, i, 0);
-    }
-    return world;
+    return computeBoneWorldTransforms(bones);
 }
 
 void recomputeDerivedBoneFields(QVector<ModelBone>& bones)
 {
-    const std::vector<Transformd> world = computeWorldTransforms(bones);
-    for (int i = 0; i < bones.size(); ++i) {
-        ModelBone& b = bones[i];
-        const Quatd localQ = quatNormalize({b.quat[0], b.quat[1], b.quat[2], b.quat[3]});
-        b.quat = {
-            static_cast<float>(localQ.x),
-            static_cast<float>(localQ.y),
-            static_cast<float>(localQ.z),
-            static_cast<float>(localQ.w),
-        };
-        b.eulerRad = quatToEulerXyzRad(localQ);
-
-        double rot[3][3];
-        quatToRotMatrix3x3(world[static_cast<size_t>(i)].quat, rot);
-        const Vec3d& wp = world[static_cast<size_t>(i)].pos;
-        for (int row = 0; row < 3; ++row) {
-            const double r0 = rot[0][row];
-            const double r1 = rot[1][row];
-            const double r2 = rot[2][row];
-            b.poseToBone[static_cast<size_t>(row * 4 + 0)] = static_cast<float>(r0);
-            b.poseToBone[static_cast<size_t>(row * 4 + 1)] = static_cast<float>(r1);
-            b.poseToBone[static_cast<size_t>(row * 4 + 2)] = static_cast<float>(r2);
-            b.poseToBone[static_cast<size_t>(row * 4 + 3)] =
-                static_cast<float>(-(r0 * wp.x + r1 * wp.y + r2 * wp.z));
-        }
-    }
+    recomputeBoneDerivedFields(bones);
 }
 
 void rotateVecZ90(std::array<float, 3>& v) noexcept

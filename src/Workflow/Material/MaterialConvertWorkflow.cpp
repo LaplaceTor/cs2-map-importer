@@ -21,11 +21,13 @@
 #include <span>
 #include <utility>
 
+#include "Core/Binary/BinaryReader.h"
 #include "Core/Error/ErrorCode.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/AtomicFile.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Domain/Asset/AssetLocateStrategy.h"
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Material/MaterialConvertTypes.h"
 #include "Domain/Material/MaterialProxyCompiler.h"
 #include "Domain/Material/MaterialTextureSynthesizer.h"
@@ -42,6 +44,10 @@
 #include "Domain/Package/VpkIndex.h"
 #include "Domain/Tool/Cs2PathLayout.h"
 #include "Domain/Tool/ResourceCompilerTool.h"
+#include "Workflow/Common/ArtifactRollbackTracker.h"
+#include "Workflow/Common/MultiSourceAssetReader.h"
+#include "Workflow/Common/ResourceCompileHelper.h"
+#include "Workflow/Common/VtexAssetExporter.h"
 
 namespace Workflow::Material {
 
@@ -58,39 +64,16 @@ struct SubrectCrop {
     }
 };
 
-struct LoadedAsset {
-    Domain::Asset::AssetMatchKind kind = Domain::Asset::AssetMatchKind::NotFound;
-    QByteArray bytes;
-};
+using Common::LoadedAsset;
 
 QString normalizeMaterialRelativePath(const QString& rawPath)
 {
-    QString norm = rawPath.trimmed();
-    norm.replace(u'\\', u'/');
-    while (norm.startsWith(u'/')) {
-        norm.remove(0, 1);
-    }
-    norm = norm.toLower();
-    if (norm.isEmpty()) {
-        return {};
-    }
-    if (!norm.startsWith(QStringLiteral("materials/"))) {
-        norm.prepend(QStringLiteral("materials/"));
-    }
-    if (!norm.endsWith(QStringLiteral(".vmt"))) {
-        norm.append(QStringLiteral(".vmt"));
-    }
-    return norm;
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(rawPath, u"materials/", u".vmt");
 }
 
 QString normalizeSkyboxName(const QString& rawName)
 {
-    QString norm = rawName.trimmed();
-    norm.replace(u'\\', u'/');
-    while (norm.startsWith(u'/')) {
-        norm.remove(0, 1);
-    }
-    norm = norm.toLower();
+    QString norm = Domain::Asset::AssetPath::normalizeRelativePath(rawName, true);
     if (norm.startsWith(QStringLiteral("materials/skybox/"))) {
         norm.remove(0, 17);
     } else if (norm.startsWith(QStringLiteral("skybox/"))) {
@@ -106,26 +89,17 @@ QString normalizeSkyboxName(const QString& rawName)
 
 QString vmtToVmatRelativePath(const QString& normalizedVmtPath)
 {
-    if (normalizedVmtPath.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
-        return normalizedVmtPath.left(normalizedVmtPath.size() - 4) + QStringLiteral(".vmat");
-    }
-    return normalizedVmtPath + QStringLiteral(".vmat");
+    return Domain::Asset::AssetPath::replaceExtension(normalizedVmtPath, u".vmat");
 }
 
 QString vmtToVtexRelativePath(const QString& normalizedVmtPath)
 {
-    if (normalizedVmtPath.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
-        return normalizedVmtPath.left(normalizedVmtPath.size() - 4) + QStringLiteral(".vtex");
-    }
-    return normalizedVmtPath + QStringLiteral(".vtex");
+    return Domain::Asset::AssetPath::replaceExtension(normalizedVmtPath, u".vtex");
 }
 
 QString vmtStemRelativePath(const QString& normalizedVmtPath)
 {
-    if (normalizedVmtPath.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
-        return normalizedVmtPath.left(normalizedVmtPath.size() - 4);
-    }
-    return normalizedVmtPath;
+    return Domain::Asset::AssetPath::replaceExtension(normalizedVmtPath, {});
 }
 
 QString vtfAssetRelativePath(const QString& normalizedTexturePath)
@@ -145,33 +119,19 @@ QString insertSuffixBeforeExtension(const QString& relPath, const QString& suffi
 
 QString normalizeVmatRelativePath(const QString& rawPath)
 {
-    QString norm = rawPath.trimmed();
-    norm.replace(u'\\', u'/');
-    while (norm.startsWith(u'/')) {
-        norm.remove(0, 1);
-    }
-    norm = norm.toLower();
+    QString norm = Domain::Asset::AssetPath::normalizeRelativePath(rawPath, true);
     if (norm.isEmpty()) {
         return {};
-    }
-    if (!norm.startsWith(QStringLiteral("materials/"))) {
-        norm.prepend(QStringLiteral("materials/"));
     }
     if (norm.endsWith(QStringLiteral(".vmt"))) {
         norm.chop(4);
     }
-    if (!norm.endsWith(QStringLiteral(".vmat"))) {
-        norm.append(QStringLiteral(".vmat"));
-    }
-    return norm;
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(norm, u"materials/", u".vmat");
 }
 
 QString vmatToLogicalVmtRelativePath(const QString& canonicalVmatRelPath)
 {
-    if (canonicalVmatRelPath.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
-        return canonicalVmatRelPath.left(canonicalVmatRelPath.size() - 5) + QStringLiteral(".vmt");
-    }
-    return canonicalVmatRelPath + QStringLiteral(".vmt");
+    return Domain::Asset::AssetPath::replaceExtension(canonicalVmatRelPath, u".vmt");
 }
 
 bool isConstantVectorValue(const QString& rawValue) noexcept
@@ -187,30 +147,7 @@ bool isConstantVectorValue(const QString& rawValue) noexcept
 
 QString normalizeReusedTextureRelPath(const QString& rawValue)
 {
-    QString norm = rawValue.trimmed();
-    if (norm.isEmpty()) {
-        return {};
-    }
-    norm.replace(u'\\', u'/');
-    QString collapsed;
-    collapsed.reserve(norm.size());
-    bool prevSlash = false;
-    for (const QChar ch : norm) {
-        if (ch == u'/') {
-            if (!prevSlash) {
-                collapsed.append(ch);
-            }
-            prevSlash = true;
-        } else {
-            collapsed.append(ch);
-            prevSlash = false;
-        }
-    }
-    norm = std::move(collapsed);
-    while (norm.startsWith(u'/')) {
-        norm.remove(0, 1);
-    }
-    return norm.toLower();
+    return Domain::Asset::AssetPath::normalizeRelativePath(rawValue, true);
 }
 
 bool isCs2DefaultTexturePath(const QString& normalizedRelPath) noexcept
@@ -409,38 +346,6 @@ Domain::Material::UvTransform2D toUvTransform2D(const std::optional<Domain::Mate
     return uv;
 }
 
-void cleanupNewlyCreatedFiles(
-    const QStringList& newlyCreatedFiles,
-    const Core::Path::FilesystemPath& expectedBaseDir,
-    const Common::ImportContext& context)
-{
-    int removed = 0;
-    for (const QString& path : newlyCreatedFiles) {
-        if (!expectedBaseDir.isEmpty() && !Core::Path::FilesystemPath(path).isSubpathOf(expectedBaseDir)) {
-            context.warning(QCoreApplication::translate(
-                "MaterialConvertWorkflow",
-                "Skipping rollback cleanup of file outside destination directory: %1").arg(path));
-            continue;
-        }
-        QFile file(path);
-        if (file.exists()) {
-            if (file.remove()) {
-                ++removed;
-            } else {
-                context.warning(QCoreApplication::translate(
-                    "MaterialConvertWorkflow",
-                    "Failed to remove newly created artifact during rollback: %1 (%2)")
-                    .arg(path, file.errorString()));
-            }
-        }
-    }
-    if (removed > 0) {
-        context.info(QCoreApplication::translate(
-            "MaterialConvertWorkflow",
-            "Rolled back %1 newly created file(s)").arg(removed));
-    }
-}
-
 class MaterialWorkflowSession {
 public:
     MaterialWorkflowSession(
@@ -452,180 +357,34 @@ public:
         , m_pool(pool)
         , m_context(context)
         , m_result(result)
+        , m_assetReader(
+              Common::MultiSourceAssetReaderConfig{
+                  .directAssetOverrides = &options.directAssetOverrides,
+                  .localSearchRoots = &options.localSearchRoots,
+                  .virtualMaterialRoots = &options.virtualMaterialRoots,
+                  .extraPackArchives = &options.extraPackArchives,
+                  .searchTargets = &options.searchTargets,
+                  .vpkIndex = options.vpkIndex.get(),
+                  .cs2Index = options.cs2Index.get(),
+                  .overwriteNativeAssets = options.overwriteNativeAssets,
+                  .warningCallback = [&result, &context](const QString& warn) {
+                      result.warnings.append(warn);
+                      context.warning(warn);
+                  },
+              },
+              pool,
+              context.token())
+        , m_rollbackTracker(
+              options.destContentDir,
+              (!options.cs2BaseDir.isEmpty() && !options.destContentDir.fileName().isEmpty())
+                  ? Domain::Tool::Cs2PathLayout::addonGameDirectory(options.cs2BaseDir, options.destContentDir.fileName())
+                  : Core::Path::FilesystemPath{})
     {
     }
 
     Core::Result<LoadedAsset> locateAndReadAsset(const QString& relativePath, bool checkCs2Native)
     {
-        QString normalizedKey = relativePath.trimmed().toLower();
-        normalizedKey.replace(u'\\', u'/');
-        while (normalizedKey.startsWith(u'/')) {
-            normalizedKey.remove(0, 1);
-        }
-
-        const Domain::Package::VpkIndex* effectiveCs2Index =
-            (checkCs2Native && !m_options.overwriteNativeAssets) ? m_options.cs2Index.get() : nullptr;
-
-        if (effectiveCs2Index && effectiveCs2Index->hasCs2NativeAsset(normalizedKey)) {
-            return Core::Result<LoadedAsset>::success(LoadedAsset{Domain::Asset::AssetMatchKind::NativeCs2, {}});
-        }
-
-        auto readLoosePath = [](const Core::Path::FilesystemPath& filePath) -> Core::Result<LoadedAsset> {
-            Core::Error::ExecutionContext readCtx{
-                .stage = QStringLiteral("Reading loose asset"),
-                .resourcePath = filePath.toString()
-            };
-            auto bytesRes = Core::Error::ExecutionGuard::guard([&]() -> Core::Result<QByteArray> {
-                return Core::Result<QByteArray>::success(
-                    Core::FileSystem::FileSystem::readAll(filePath.toString()));
-            }, readCtx);
-            if (bytesRes.isCancelled()) {
-                return Core::Result<LoadedAsset>::cancelled(bytesRes.message());
-            }
-            if (bytesRes.isFailure()) {
-                return Core::Result<LoadedAsset>::failure(bytesRes.error(), bytesRes.message());
-            }
-            return Core::Result<LoadedAsset>::success(
-                LoadedAsset{Domain::Asset::AssetMatchKind::LooseFile, std::move(bytesRes.value())});
-        };
-
-        if (const auto overrideIt = m_options.directAssetOverrides.constFind(normalizedKey);
-            overrideIt != m_options.directAssetOverrides.constEnd() && overrideIt.value().exists()) {
-            return readLoosePath(overrideIt.value());
-        }
-
-        // Priority 1: Local virtual Source 1 roots (parent dirs of external "materials/" hierarchies)
-        for (const auto& localRoot : m_options.localSearchRoots) {
-            if (m_context.isCancelled()) {
-                return Core::Result<LoadedAsset>::cancelled(
-                    QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
-            }
-            const auto resolvedOpt = localRoot.resolveBelow(normalizedKey);
-            if (resolvedOpt.has_value() && resolvedOpt->exists()) {
-                return readLoosePath(*resolvedOpt);
-            }
-        }
-
-        // Priority 2: Virtual "materials/" roots for loose files outside any "materials/" hierarchy
-        if (normalizedKey.startsWith(QStringLiteral("materials/"))
-            && !m_options.virtualMaterialRoots.empty()) {
-            const QString subRel = normalizedKey.mid(10);
-            if (!subRel.isEmpty()) {
-                for (const auto& vRoot : m_options.virtualMaterialRoots) {
-                    if (m_context.isCancelled()) {
-                        return Core::Result<LoadedAsset>::cancelled(
-                            QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
-                    }
-                    const auto resolvedOpt = vRoot.resolveBelow(subRel);
-                    if (resolvedOpt.has_value() && resolvedOpt->exists()) {
-                        return readLoosePath(*resolvedOpt);
-                    }
-                }
-            }
-        }
-
-        // Priority 2.5: Extra pack archives (e.g., source .bsp embedded Pakfiles) before Source 1 targets
-        for (const auto& packPath : m_options.extraPackArchives) {
-            if (m_context.isCancelled()) {
-                return Core::Result<LoadedAsset>::cancelled(
-                    QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
-            }
-            if (packPath.isEmpty() || !packPath.exists()) {
-                continue;
-            }
-            const QString packKey = packPath.toString().toLower();
-            if (m_failedExtraPacks.contains(packKey)) {
-                continue;
-            }
-
-            auto archiveRes = m_pool.getOrOpen(packPath, m_context.token());
-            if (archiveRes.isCancelled()) {
-                return Core::Result<LoadedAsset>::cancelled(archiveRes.message());
-            }
-            if (archiveRes.isFailure()) {
-                m_failedExtraPacks.insert(packKey);
-                const QString warn = QCoreApplication::translate(
-                    "MaterialConvertWorkflow",
-                    "Unable to open embedded pack archive '%1' (%2); falling back to Source 1 search targets")
-                    .arg(packPath.toString(), archiveRes.message());
-                m_result.warnings.append(warn);
-                m_context.warning(warn);
-                continue;
-            }
-
-            auto hasRes = archiveRes.value()->hasEntry(normalizedKey, m_context.token());
-            if (hasRes.isCancelled()) {
-                return Core::Result<LoadedAsset>::cancelled(hasRes.message());
-            }
-            if (hasRes.isFailure()) {
-                continue;
-            }
-            if (hasRes.value()) {
-                auto entryRes = archiveRes.value()->readEntry(normalizedKey);
-                if (entryRes.isCancelled()) {
-                    return Core::Result<LoadedAsset>::cancelled(entryRes.message());
-                }
-                if (entryRes.isFailure()) {
-                    return Core::Result<LoadedAsset>::failure(entryRes.error(), entryRes.message());
-                }
-                const auto& rawBytes = entryRes.value();
-                QByteArray byteArray(
-                    reinterpret_cast<const char*>(rawBytes.data()),
-                    static_cast<qsizetype>(rawBytes.size()));
-                return Core::Result<LoadedAsset>::success(
-                    LoadedAsset{Domain::Asset::AssetMatchKind::PackEntry, std::move(byteArray)});
-            }
-        }
-
-        // Priority 3: Configured Source 1 search targets (directories + VPKs)
-        auto locateRes = Domain::Asset::AssetLocateStrategy::locate(
-            relativePath,
-            m_options.searchTargets,
-            m_pool,
-            m_options.vpkIndex.get(),
-            effectiveCs2Index,
-            m_context.token());
-
-        if (locateRes.isCancelled()) {
-            return Core::Result<LoadedAsset>::cancelled(locateRes.message());
-        }
-        if (locateRes.isFailure()) {
-            return Core::Result<LoadedAsset>::failure(locateRes.error(), locateRes.message());
-        }
-
-        const auto& outcome = locateRes.value();
-        if (outcome.kind == Domain::Asset::AssetMatchKind::NativeCs2
-            || outcome.kind == Domain::Asset::AssetMatchKind::NotFound
-            || !outcome.location.has_value()) {
-            return Core::Result<LoadedAsset>::success(LoadedAsset{outcome.kind, {}});
-        }
-
-        const auto& loc = *outcome.location;
-        if (!loc.isInsidePack) {
-            return readLoosePath(loc.looseFilePath);
-        }
-
-        auto archiveRes = m_pool.getOrOpen(loc.sourceTargetPath, m_context.token());
-        if (archiveRes.isCancelled()) {
-            return Core::Result<LoadedAsset>::cancelled(archiveRes.message());
-        }
-        if (archiveRes.isFailure()) {
-            return Core::Result<LoadedAsset>::failure(archiveRes.error(), archiveRes.message());
-        }
-
-        auto entryRes = archiveRes.value()->readEntry(loc.relativePath);
-        if (entryRes.isCancelled()) {
-            return Core::Result<LoadedAsset>::cancelled(entryRes.message());
-        }
-        if (entryRes.isFailure()) {
-            return Core::Result<LoadedAsset>::failure(entryRes.error(), entryRes.message());
-        }
-
-        const auto& rawBytes = entryRes.value();
-        QByteArray byteArray(
-            reinterpret_cast<const char*>(rawBytes.data()),
-            static_cast<qsizetype>(rawBytes.size()));
-        return Core::Result<LoadedAsset>::success(LoadedAsset{outcome.kind, std::move(byteArray)});
+        return m_assetReader.locateAndRead(relativePath, checkCs2Native);
     }
 
     Core::Result<Core::Path::FilesystemPath> resolveDestPath(const QString& relPath)
@@ -651,18 +410,6 @@ public:
         const Core::Path::FilesystemPath targetPath = targetRes.value();
         const bool existedBefore = targetPath.exists();
 
-        Core::Error::ExecutionContext dirCtx{
-            .stage = QStringLiteral("Creating texture output directory"),
-            .targetPath = targetPath.parentPath().toString()
-        };
-        auto dirRes = Core::Error::ExecutionGuard::guard([&]() -> Core::Result<void> {
-            Core::FileSystem::FileSystem::createDirectory(targetPath.parentPath().toString());
-            return Core::Result<void>::success();
-        }, dirCtx);
-        if (dirRes.isFailure()) {
-            return Core::Result<QString>::failure(dirRes.error(), dirRes.message());
-        }
-
         auto writeRes = Domain::Material::TextureIO::writeImage(targetPath, image, m_options.destContentDir);
         if (writeRes.isFailure()) {
             return Core::Result<QString>::failure(writeRes.error(), writeRes.message());
@@ -686,7 +433,6 @@ public:
             .targetPath = targetPath.toString()
         };
         auto writeRes = Core::Error::ExecutionGuard::guard([&]() -> Core::Result<void> {
-            Core::FileSystem::FileSystem::createDirectory(targetPath.parentPath().toString());
             Core::FileSystem::AtomicFile::writeAtomic(
                 targetPath.toString(),
                 textContent.toUtf8(),
@@ -1141,233 +887,35 @@ public:
             return Core::Result<void>::success();
         }
 
-        const QByteArray& vtfBytes = vtfLoadedRes.value().bytes;
-        const std::span<const std::byte> vtfSpan(
-            reinterpret_cast<const std::byte*>(vtfBytes.constData()),
-            static_cast<std::size_t>(vtfBytes.size()));
-
-        auto headerRes = Domain::Material::VtfCodec::readHeaderFromMemory(vtfSpan, baseVtf);
-        if (headerRes.isFailure()) {
-            const QString err = QCoreApplication::translate(
-                "MaterialConvertWorkflow",
-                "Failed to read VTF header '%1' for sprite '%2': %3")
-                .arg(baseVtf, vmtRelPath, headerRes.message());
-            m_result.errors.append(err);
-            m_result.failedCount += 1;
-            m_context.warning(err);
-            return Core::Result<void>::success();
-        }
-
-        const Domain::Material::VtfHeaderInfo header = headerRes.value();
-        const QString stemRelPath = vmtStemRelativePath(vmtRelPath);
         const QString vtexRelPath = vmtToVtexRelativePath(vmtRelPath);
-        const QString stemFileName = QFileInfo(stemRelPath).fileName();
+        Common::VtexExportRequest exportReq;
+        exportReq.vtfBytes = vtfLoadedRes.value().bytes;
+        exportReq.sourceVtfLabel = baseVtf;
+        exportReq.targetVtexRelPath = vtexRelPath;
+        exportReq.destContentDir = m_options.destContentDir;
+        exportReq.isNormalMap = false;
 
-        QString vtexInputRelPath;
-        bool hasAlpha = false;
-
-        // Track B.1: Sheet resource (VTF_RSRC_SHEET)
-        bool handledAsSheet = false;
-        if (header.hasSheetResource) {
-            auto sheetRes = Domain::Material::VtfCodec::readSheetFromMemory(vtfSpan, baseVtf);
-            if (sheetRes.isSuccess() && sheetRes.value().has_value() && !sheetRes.value()->sequences.empty()) {
-                auto frame0Res = Domain::Material::VtfCodec::readSlice(vtfSpan, {}, baseVtf);
-                if (frame0Res.isFailure()) {
-                    const QString err = QCoreApplication::translate(
-                        "MaterialConvertWorkflow",
-                        "Failed to decode sheet VTF '%1': %2").arg(baseVtf, frame0Res.message());
-                    m_result.errors.append(err);
-                    m_result.failedCount += 1;
-                    m_context.warning(err);
-                    return Core::Result<void>::success();
-                }
-
-                auto rgbaRes = Domain::Material::MaterialTextureSynthesizer::exportStraightRgba(
-                    frame0Res.value(), m_context.token());
-                if (rgbaRes.isCancelled()) {
-                    return Core::Result<void>::cancelled(rgbaRes.message());
-                }
-                if (rgbaRes.isFailure()) {
-                    m_result.errors.append(rgbaRes.message());
-                    m_result.failedCount += 1;
-                    m_context.warning(rgbaRes.message());
-                    return Core::Result<void>::success();
-                }
-
-                const QImage& rgbaImg = rgbaRes.value();
-                hasAlpha = Domain::Material::MaterialTextureSynthesizer::hasNonOpaqueAlpha(rgbaImg);
-
-                const QString sheetPngRel = stemRelPath + QStringLiteral(".png");
-                auto pngWriteRes = writePngFile(sheetPngRel, rgbaImg);
-                if (pngWriteRes.isFailure()) {
-                    m_result.errors.append(pngWriteRes.message());
-                    m_result.failedCount += 1;
-                    m_context.warning(pngWriteRes.message());
-                    return Core::Result<void>::success();
-                }
-
-                auto mksRes = Domain::Material::VtexBuilder::buildSheetMks(
-                    stemFileName + QStringLiteral(".png"),
-                    rgbaImg.width(),
-                    rgbaImg.height(),
-                    *sheetRes.value());
-                if (mksRes.isFailure()) {
-                    m_result.errors.append(mksRes.message());
-                    m_result.failedCount += 1;
-                    m_context.warning(mksRes.message());
-                    return Core::Result<void>::success();
-                }
-
-                const QString mksRelPath = stemRelPath + QStringLiteral(".mks");
-                auto mksWriteRes = writeTextFile(mksRelPath, mksRes.value());
-                if (mksWriteRes.isFailure()) {
-                    m_result.errors.append(mksWriteRes.message());
-                    m_result.failedCount += 1;
-                    m_context.warning(mksWriteRes.message());
-                    return Core::Result<void>::success();
-                }
-
-                vtexInputRelPath = mksRelPath;
-                handledAsSheet = true;
-            }
+        auto exportRes = Common::VtexAssetExporter::exportFromVtfBytes(exportReq, m_context.token());
+        if (exportRes.isCancelled()) {
+            return Core::Result<void>::cancelled(exportRes.message());
         }
-
-        // Track B.2: Multi-frame VTF (frameCount > 1)
-        if (!handledAsSheet && header.frameCount > 1) {
-            QStringList frameFileNames;
-            frameFileNames.reserve(header.frameCount);
-
-            for (std::uint16_t f = 0; f < header.frameCount; ++f) {
-                if (m_context.isCancelled()) {
-                    return Core::Result<void>::cancelled(
-                        QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
-                }
-
-                Domain::Material::VtfSliceSelector sel;
-                sel.frame = f;
-                auto frameRes = Domain::Material::VtfCodec::readSlice(vtfSpan, sel, baseVtf);
-                if (frameRes.isFailure()) {
-                    const QString err = QCoreApplication::translate(
-                        "MaterialConvertWorkflow",
-                        "Failed to decode frame %1 of sprite VTF '%2': %3")
-                        .arg(f).arg(baseVtf, frameRes.message());
-                    m_result.errors.append(err);
-                    m_result.failedCount += 1;
-                    m_context.warning(err);
-                    return Core::Result<void>::success();
-                }
-
-                auto rgbaRes = Domain::Material::MaterialTextureSynthesizer::exportStraightRgba(
-                    frameRes.value(), m_context.token());
-                if (rgbaRes.isCancelled()) {
-                    return Core::Result<void>::cancelled(rgbaRes.message());
-                }
-                if (rgbaRes.isFailure()) {
-                    m_result.errors.append(rgbaRes.message());
-                    m_result.failedCount += 1;
-                    m_context.warning(rgbaRes.message());
-                    return Core::Result<void>::success();
-                }
-
-                const QImage& rgbaImg = rgbaRes.value();
-                if (!hasAlpha && Domain::Material::MaterialTextureSynthesizer::hasNonOpaqueAlpha(rgbaImg)) {
-                    hasAlpha = true;
-                }
-
-                const QString frameSuffix = QStringLiteral("_%1.png").arg(f, 3, 10, QLatin1Char('0'));
-                const QString frameRelPath = stemRelPath + frameSuffix;
-                auto pngWriteRes = writePngFile(frameRelPath, rgbaImg);
-                if (pngWriteRes.isFailure()) {
-                    m_result.errors.append(pngWriteRes.message());
-                    m_result.failedCount += 1;
-                    m_context.warning(pngWriteRes.message());
-                    return Core::Result<void>::success();
-                }
-                frameFileNames.append(stemFileName + frameSuffix);
-            }
-
-            auto mksRes = Domain::Material::VtexBuilder::buildMultiFrameMks(frameFileNames, true);
-            if (mksRes.isFailure()) {
-                m_result.errors.append(mksRes.message());
-                m_result.failedCount += 1;
-                m_context.warning(mksRes.message());
-                return Core::Result<void>::success();
-            }
-
-            const QString mksRelPath = stemRelPath + QStringLiteral(".mks");
-            auto mksWriteRes = writeTextFile(mksRelPath, mksRes.value());
-            if (mksWriteRes.isFailure()) {
-                m_result.errors.append(mksWriteRes.message());
-                m_result.failedCount += 1;
-                m_context.warning(mksWriteRes.message());
-                return Core::Result<void>::success();
-            }
-
-            vtexInputRelPath = mksRelPath;
-        } else if (!handledAsSheet) {
-            // Track B.3: Single-frame sprite
-            auto frame0Res = Domain::Material::VtfCodec::readSlice(vtfSpan, {}, baseVtf);
-            if (frame0Res.isFailure()) {
-                const QString err = QCoreApplication::translate(
-                    "MaterialConvertWorkflow",
-                    "Failed to decode sprite VTF '%1': %2").arg(baseVtf, frame0Res.message());
-                m_result.errors.append(err);
-                m_result.failedCount += 1;
-                m_context.warning(err);
-                return Core::Result<void>::success();
-            }
-
-            auto rgbaRes = Domain::Material::MaterialTextureSynthesizer::exportStraightRgba(
-                frame0Res.value(), m_context.token());
-            if (rgbaRes.isCancelled()) {
-                return Core::Result<void>::cancelled(rgbaRes.message());
-            }
-            if (rgbaRes.isFailure()) {
-                m_result.errors.append(rgbaRes.message());
-                m_result.failedCount += 1;
-                m_context.warning(rgbaRes.message());
-                return Core::Result<void>::success();
-            }
-
-            const QImage& rgbaImg = rgbaRes.value();
-            hasAlpha = Domain::Material::MaterialTextureSynthesizer::hasNonOpaqueAlpha(rgbaImg);
-
-            const QString pngRelPath = stemRelPath + QStringLiteral(".png");
-            auto pngWriteRes = writePngFile(pngRelPath, rgbaImg);
-            if (pngWriteRes.isFailure()) {
-                m_result.errors.append(pngWriteRes.message());
-                m_result.failedCount += 1;
-                m_context.warning(pngWriteRes.message());
-                return Core::Result<void>::success();
-            }
-
-            vtexInputRelPath = pngRelPath;
-        }
-
-        Domain::Material::VtexBuildRequest vtexReq;
-        vtexReq.preset = hasAlpha
-            ? Domain::Material::VtexPreset::Sprite2DAlpha
-            : Domain::Material::VtexPreset::Sprite2DOpaque;
-        vtexReq.inputRelativePath = vtexInputRelPath;
-        vtexReq.sourceVtfHeader = header;
-
-        auto vtexRes = Domain::Material::VtexBuilder::buildVtex(vtexReq);
-        if (vtexRes.isFailure()) {
-            m_result.errors.append(vtexRes.message());
+        if (exportRes.isFailure()) {
+            m_result.errors.append(exportRes.message());
             m_result.failedCount += 1;
-            m_context.warning(vtexRes.message());
+            m_context.warning(exportRes.message());
             return Core::Result<void>::success();
         }
 
-        auto vtexWriteRes = writeTextFile(vtexRelPath, vtexRes.value());
-        if (vtexWriteRes.isFailure()) {
-            m_result.errors.append(vtexWriteRes.message());
-            m_result.failedCount += 1;
-            m_context.warning(vtexWriteRes.message());
-            return Core::Result<void>::success();
+        const auto& out = exportRes.value();
+        QSet<QString> newlySet;
+        for (const QString& p : out.newlyCreatedFiles) {
+            newlySet.insert(p);
+        }
+        for (const QString& p : out.generatedFiles) {
+            recordGeneratedFile(p, newlySet.contains(p));
         }
 
-        addCompilableFile(vtexWriteRes.value());
+        addCompilableFile(out.vtexAbsPath);
         m_result.convertedSprites += 1;
         return Core::Result<void>::success();
     }
@@ -3264,8 +2812,13 @@ public:
         return Core::Result<void>::success();
     }
 
-    const QStringList& newlyCreatedFiles() const noexcept { return m_newlyCreatedFiles; }
-    const QStringList& compilableFiles() const noexcept { return m_compilableFiles; }
+    const QStringList& newlyCreatedFiles() const noexcept { return m_rollbackTracker.createdFiles(); }
+    const QStringList& compilableFiles() const noexcept { return m_rollbackTracker.compilableFiles(); }
+
+    void rollback(const QStringList& extraCompiledGameFiles = {}) const
+    {
+        m_rollbackTracker.rollback(m_context, extraCompiledGameFiles);
+    }
 
 private:
     void emitMaterialWarnings(
@@ -3388,24 +2941,22 @@ private:
             m_generatedFileSet.insert(fullPath);
             m_result.generatedFiles.append(fullPath);
         }
-        if (isNewlyCreated && !m_newlyCreatedFileSet.contains(fullPath)) {
-            m_newlyCreatedFileSet.insert(fullPath);
-            m_newlyCreatedFiles.append(fullPath);
+        if (isNewlyCreated) {
+            m_rollbackTracker.recordCreatedFile(fullPath);
         }
     }
 
     void addCompilableFile(const QString& fullPath)
     {
-        if (!m_compilableFileSet.contains(fullPath)) {
-            m_compilableFileSet.insert(fullPath);
-            m_compilableFiles.append(fullPath);
-        }
+        m_rollbackTracker.addCompilableFile(fullPath);
     }
 
     const MaterialConvertOptions& m_options;
     Domain::Package::PackArchivePool& m_pool;
     const Common::ImportContext& m_context;
     MaterialConvertResult& m_result;
+    Common::MultiSourceAssetReader m_assetReader;
+    Common::ArtifactRollbackTracker m_rollbackTracker;
 
     QHash<QString, CachedVmtSource> m_vmtIncludeCache;
     QHash<QString, Domain::Material::VtfProbeInfo> m_vtfProbeCache;
@@ -3416,11 +2967,6 @@ private:
     QHash<QString, QString> m_writtenPngKeyByPath;
 
     QSet<QString> m_generatedFileSet;
-    QSet<QString> m_newlyCreatedFileSet;
-    QStringList m_newlyCreatedFiles;
-    QSet<QString> m_compilableFileSet;
-    QStringList m_compilableFiles;
-    QSet<QString> m_failedExtraPacks;
 };
 
 } // namespace
@@ -3482,9 +3028,9 @@ Core::Result<MaterialConvertResult> MaterialConvertWorkflow::execute(
     const double conversionWeight = options.compileResources ? 0.75 : 1.0;
     int processedCount = 0;
 
-    auto rollbackIfEnabled = [&]() {
+    auto rollbackIfEnabled = [&](const QStringList& compiledSoFar = {}) {
         if (options.cleanupOnFailure) {
-            cleanupNewlyCreatedFiles(session.newlyCreatedFiles(), options.destContentDir, context);
+            session.rollback(compiledSoFar);
         }
     };
 
@@ -3577,32 +3123,22 @@ Core::Result<MaterialConvertResult> MaterialConvertWorkflow::execute(
             QCoreApplication::translate("MaterialConvertWorkflow", "Material conversion was cancelled"));
     }
 
-    // Single batch compilation via ResourceCompilerTool
+    // Single batch compilation via ResourceCompileHelper
     const QStringList& compilableFiles = session.compilableFiles();
     if (options.compileResources && !compilableFiles.isEmpty()) {
-        const Core::Path::FilesystemPath rcExe =
-            Domain::Tool::Cs2PathLayout::resourceCompilerExecutable(options.cs2BaseDir);
+        Common::ResourceCompileRequest rcReq;
+        rcReq.cs2BaseDir = options.cs2BaseDir;
+        rcReq.inputFiles = compilableFiles;
+        rcReq.stepDescription = QCoreApplication::translate(
+            "MaterialConvertWorkflow",
+            "Compiling %1 generated material/texture resource(s)")
+            .arg(compilableFiles.size());
+        rcReq.stepTargetProgress = 1.0;
 
-        auto compileRes = context.runStep(
-            QCoreApplication::translate(
-                "MaterialConvertWorkflow",
-                "Compiling %1 generated material/texture resource(s)")
-                .arg(compilableFiles.size()),
-            1.0,
-            [&]() -> Core::Result<Domain::Tool::ResourceCompilerToolResult> {
-                Domain::Tool::ResourceCompilerOptions rcOptions;
-                rcOptions.gameDir = Domain::Tool::Cs2PathLayout::gameDirectory(options.cs2BaseDir);
-                rcOptions.inputFiles = compilableFiles;
-                rcOptions.forceCompile = true;
-                rcOptions.verbose = true;
-                rcOptions.cancellationToken = context.token();
-
-                return Domain::Tool::ResourceCompilerTool::compileResources(
-                    rcExe, rcOptions, context.loggingContext());
-            });
+        auto compileRes = Common::ResourceCompileHelper::compileBatch(rcReq, context);
 
         if (compileRes.isCancelled()) {
-            rollbackIfEnabled();
+            rollbackIfEnabled(compileRes.hasValue() ? compileRes.value().compiledAssetPaths : QStringList{});
             return Core::Result<MaterialConvertResult>::cancelled(compileRes.message());
         }
 
@@ -3618,7 +3154,7 @@ Core::Result<MaterialConvertResult> MaterialConvertWorkflow::execute(
                 result.errors.append(compileRes.message());
             }
 
-            rollbackIfEnabled();
+            rollbackIfEnabled(rcData.compiledAssetPaths);
             return Core::Result<MaterialConvertResult>::failure(
                 compileRes.error(),
                 QCoreApplication::translate(

@@ -27,6 +27,7 @@ class MainController : public QObject {
     Q_PROPERTY(bool isProcessing READ isProcessing NOTIFY isProcessingChanged)
     Q_PROPERTY(bool isScanningMap READ isScanningMap NOTIFY isScanningMapChanged)
     Q_PROPERTY(bool isScanningMaterials READ isScanningMaterials NOTIFY isScanningMaterialsChanged)
+    Q_PROPERTY(bool isBusy READ isBusy NOTIFY isBusyChanged)
     Q_PROPERTY(bool canStart READ canStart NOTIFY canStartChanged)
 
 public:
@@ -53,7 +54,11 @@ public:
     bool isProcessing() const noexcept { return m_isProcessing; }
     bool isScanningMap() const noexcept { return m_isScanningMap; }
     bool isScanningMaterials() const noexcept { return m_isScanningMaterials; }
+    bool isBusy() const noexcept { return m_isProcessing || m_isScanningMap || m_isScanningMaterials; }
     bool canStart() const noexcept { return m_canStart; }
+
+    Q_INVOKABLE QString toNativePath(const QString& pathOrUrl) const;
+    Q_INVOKABLE QStringList toNativePaths(const QStringList& pathsOrUrls) const;
 
     Q_INVOKABLE QStringList expandSourcePaths(
         const QStringList& rawPaths,
@@ -156,6 +161,7 @@ signals:
     void isProcessingChanged();
     void isScanningMapChanged();
     void isScanningMaterialsChanged();
+    void isBusyChanged();
     void canStartChanged();
     void particleImportFailed(const QString& message);
     void materialConversionFailed(const QString& message);
@@ -178,6 +184,9 @@ signals:
 
 private:
     void applyTheme(const QString& themeName);
+    void setProcessing(bool busy);
+    void setScanningMap(bool busy);
+    void setScanningMaterials(bool busy);
 
     int m_activeTab = 0; // 0: Map, 1: Model, 2: Particle, 3: Material
     QString m_theme = QStringLiteral("system");

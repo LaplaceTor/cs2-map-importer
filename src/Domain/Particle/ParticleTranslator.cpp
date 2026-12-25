@@ -1,3 +1,4 @@
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Particle/ParticleTranslator.h"
 #include "Domain/Particle/ParticleOperatorCatalog.h"
 
@@ -59,9 +60,9 @@ Kv3Object makeTransformFromCp(int cpIndex)
 
 QString normalizeMaterialLookupKey(QStringView rawMaterial)
 {
-    QString key = rawMaterial.trimmed().toString().replace(QLatin1Char('\\'), QLatin1Char('/')).toLower();
-    while (key.startsWith(QLatin1Char('/'))) {
-        key.remove(0, 1);
+    QString key = Domain::Asset::AssetPath::normalizeRelativePath(rawMaterial.toString(), true);
+    if (key.isEmpty()) {
+        return {};
     }
     if (key.startsWith(QStringLiteral("materials/"))) {
         key.remove(0, 10);
@@ -1529,23 +1530,8 @@ void emitRootSystemAttributes(const PcfSystemDefinition& system,
 
 QString ParticleTranslator::normalizeModelVmdlPath(QStringView rawModelPath)
 {
-    QString norm = rawModelPath.trimmed().toString().replace(QLatin1Char('\\'), QLatin1Char('/')).toLower();
-    while (norm.startsWith(QLatin1Char('/'))) {
-        norm.remove(0, 1);
-    }
-    // Strip ALL redundant leading "models/" prefixes (fixes source1import models/models/ bug)
-    while (norm.startsWith(QStringLiteral("models/"))) {
-        norm.remove(0, 7);
-    }
-    if (norm.endsWith(QStringLiteral(".mdl"))) {
-        norm.chop(4);
-    } else if (norm.endsWith(QStringLiteral(".vmdl"))) {
-        norm.chop(5);
-    }
-    if (norm.isEmpty()) {
-        return {};
-    }
-    return QStringLiteral("models/") + norm + QStringLiteral(".vmdl");
+    const QString stripped = Domain::Asset::AssetPath::replaceExtension(rawModelPath.toString(), {});
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(stripped, u"models/", u".vmdl");
 }
 
 Core::Result<ParticleTranslateResult> ParticleTranslator::translate(const ParticleTranslateInput& input)

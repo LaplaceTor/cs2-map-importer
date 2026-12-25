@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "Core/Binary/BinaryReader.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/FileSystem.h"
 
@@ -22,7 +23,7 @@ constexpr std::uint8_t kDescriptorTopDown = 0x20;
 
 std::uint16_t readLittleEndianU16(const unsigned char* bytes)
 {
-    return static_cast<std::uint16_t>(bytes[0]) | (static_cast<std::uint16_t>(bytes[1]) << 8);
+    return Core::Binary::readU16LE(reinterpret_cast<const std::byte*>(bytes));
 }
 
 struct TgaHeader {
@@ -232,6 +233,45 @@ Core::Result<QImage> TgaCodec::read(const Core::Path::FilesystemPath& path)
         }
         return Core::Result<QImage>::success(std::move(image));
     }, ctx);
+}
+
+std::vector<std::byte> Domain::Material::TgaCodec::encodeRgba32(const QImage& image)
+{
+    const QImage rgbaImage = (image.format() == QImage::Format_RGBA8888)
+        ? image
+        : image.convertToFormat(QImage::Format_RGBA8888);
+    const int width = rgbaImage.width();
+    const int height = rgbaImage.height();
+    if (width <= 0 || height <= 0) {
+        return {};
+    }
+
+    std::vector<std::byte> out(
+        static_cast<std::size_t>(kTgaHeaderSize)
+            + static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u,
+        std::byte{0});
+
+    out[2] = std::byte{kImageTypeUncompressedTrueColor};
+    out[12] = static_cast<std::byte>(width & 0xFF);
+    out[13] = static_cast<std::byte>((width >> 8) & 0xFF);
+    out[14] = static_cast<std::byte>(height & 0xFF);
+    out[15] = static_cast<std::byte>((height >> 8) & 0xFF);
+    out[16] = std::byte{32};   // 32 bits per pixel (BGRA)
+    out[17] = std::byte{0x28}; // Top-down origin (0x20) + 8-bit alpha (0x08)
+
+    std::byte* dst = out.data() + kTgaHeaderSize;
+    for (int y = 0; y < height; ++y) {
+        const std::uint8_t* row = rgbaImage.constScanLine(y);
+        for (int x = 0; x < width; ++x) {
+            const std::uint8_t* px = row + x * 4;
+            dst[0] = static_cast<std::byte>(px[2]); // B
+            dst[1] = static_cast<std::byte>(px[1]); // G
+            dst[2] = static_cast<std::byte>(px[0]); // R
+            dst[3] = static_cast<std::byte>(px[3]); // A
+            dst += 4;
+        }
+    }
+    return out;
 }
 
 } // namespace Domain::Material

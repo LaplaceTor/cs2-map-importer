@@ -10,6 +10,7 @@
 #include <limits>
 #include <utility>
 
+#include "Core/Binary/BinaryReader.h"
 #include "Core/Error/ErrorCode.h"
 
 namespace Domain::Particle {
@@ -64,47 +65,41 @@ public:
 
     bool readU16(std::uint16_t& out) noexcept
     {
-        std::byte buf[2];
-        if (!readBytes(buf, 2)) {
+        if (remaining() < 2) {
             return false;
         }
-        const auto b0 = static_cast<std::uint16_t>(std::to_integer<std::uint8_t>(buf[0]));
-        const auto b1 = static_cast<std::uint16_t>(std::to_integer<std::uint8_t>(buf[1]));
-        out = static_cast<std::uint16_t>(b0 | (b1 << 8));
+        out = Core::Binary::readU16LE(m_data, m_offset);
+        m_offset += 2;
         return true;
     }
 
     bool readU32(std::uint32_t& out) noexcept
     {
-        std::byte buf[4];
-        if (!readBytes(buf, 4)) {
+        if (remaining() < 4) {
             return false;
         }
-        const auto b0 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(buf[0]));
-        const auto b1 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(buf[1]));
-        const auto b2 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(buf[2]));
-        const auto b3 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(buf[3]));
-        out = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+        out = Core::Binary::readU32LE(m_data, m_offset);
+        m_offset += 4;
         return true;
     }
 
     bool readI32(std::int32_t& out) noexcept
     {
-        std::uint32_t raw = 0;
-        if (!readU32(raw)) {
+        if (remaining() < 4) {
             return false;
         }
-        std::memcpy(&out, &raw, sizeof(out));
+        out = Core::Binary::readI32LE(m_data, m_offset);
+        m_offset += 4;
         return true;
     }
 
     bool readFloat(float& out) noexcept
     {
-        std::uint32_t raw = 0;
-        if (!readU32(raw)) {
+        if (remaining() < 4) {
             return false;
         }
-        std::memcpy(&out, &raw, sizeof(out));
+        out = Core::Binary::readF32LE(m_data, m_offset);
+        m_offset += 4;
         return true;
     }
 

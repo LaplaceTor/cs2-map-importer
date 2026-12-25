@@ -3,10 +3,12 @@
 #include <memory>
 #include <vector>
 #include "Core/Path/FilesystemPath.h"
+#include "Domain/Game/SearchTarget.h"
 #include <QString>
 #include <QStringList>
 
 namespace Domain::Package {
+class PackArchivePool;
 class VpkIndex;
 }
 
@@ -20,6 +22,12 @@ struct ParticleImportOptions {
     Core::Path::FilesystemPath s1GameInfoDir;
     Core::Path::FilesystemPath cs2BaseDir;
     QString addonName;
+    /// Optional pre-resolved destination content directory (derived from cs2BaseDir + addonName if empty).
+    Core::Path::FilesystemPath destContentDir;
+    /// Optional pre-resolved Source 1 search targets (parsed from s1GameInfoDir if empty).
+    std::vector<Domain::Game::SearchTarget> searchTargets;
+    /// Optional shared archive pool; if null, a local pool is created per run.
+    Domain::Package::PackArchivePool* archivePool = nullptr;
     std::vector<Core::Path::FilesystemPath> sourcePcfPaths;
     /// Optional game-relative PCF paths (e.g., "particles/burning_fx.pcf" scanned from a BSP manifest)
     /// resolved via localSearchRoots -> extraPackArchives -> searchTargets + vpkIndex.

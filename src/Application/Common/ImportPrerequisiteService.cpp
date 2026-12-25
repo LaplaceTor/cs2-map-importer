@@ -123,12 +123,21 @@ Core::Result<ValidatedBaseImport> ImportPrerequisiteService::prepare(
             trimmedCs2Dir);
     }
 
-    // Step 4: Validate target addon name
+    // Step 4: Validate target addon name & destination content directory
     const QString trimmedAddon = request.addonName.trimmed();
     if (trimmedAddon.isEmpty()) {
         return Core::Result<ValidatedBaseImport>::failure(
             Core::Error::ErrorCode::InvalidArgument,
             QCoreApplication::translate("ImportPrerequisiteService", "Target addon name cannot be empty"));
+    }
+
+    const Core::Path::FilesystemPath cs2Path(trimmedCs2Dir);
+    const auto resolvedContentDir =
+        Domain::Tool::Cs2PathLayout::contentAddonsDirectory(cs2Path).resolveBelow(trimmedAddon);
+    if (!resolvedContentDir.has_value()) {
+        return Core::Result<ValidatedBaseImport>::failure(
+            Core::Error::ErrorCode::InvalidPath,
+            QCoreApplication::translate("ImportPrerequisiteService", "Invalid target addon name: %1").arg(trimmedAddon));
     }
 
     // Step 5: Coordinate VpkSignatureLeaseService
@@ -156,8 +165,6 @@ Core::Result<ValidatedBaseImport> ImportPrerequisiteService::prepare(
 
     std::shared_ptr<const Domain::Package::VpkIndex> vpkIndex;
     std::shared_ptr<const Domain::Package::VpkIndex> cs2Index;
-
-    const Core::Path::FilesystemPath cs2Path(trimmedCs2Dir);
 
     if (vpkService) {
         context.info(QCoreApplication::translate("ImportPrerequisiteService", "Ensuring VPK asset indices..."));
@@ -207,7 +214,7 @@ Core::Result<ValidatedBaseImport> ImportPrerequisiteService::prepare(
     const Core::Path::FilesystemPath rcExe = Domain::Tool::Cs2PathLayout::resourceCompilerExecutable(cs2Path);
 
     return Core::Result<ValidatedBaseImport>::success(
-        ValidatedBaseImport{trimmedS1Dir, resolvedS1GameInfoDir, trimmedCs2Dir, trimmedAddon, s1ImportExe, rcExe, std::move(vpkIndex), std::move(cs2Index)});
+        ValidatedBaseImport{trimmedS1Dir, resolvedS1GameInfoDir, trimmedCs2Dir, trimmedAddon, *resolvedContentDir, s1ImportExe, rcExe, std::move(vpkIndex), std::move(cs2Index)});
 }
 
 } // namespace Application::Common

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QByteArray>
 #include <QFile>
 #include <QDir>
@@ -56,6 +57,21 @@ public:
         const QString& filePath,
         const QByteArray& data,
         const Core::Path::FilesystemPath& expectedBaseDir = {});
+
+    /**
+     * @brief Recursively expands files and directories matching any of @p allowedExtensions
+     *        (case-insensitive, with or without leading dot), deduplicated and sorted case-insensitively.
+     *
+     * Supports cooperative cancellation via @p token; sets @p outCancelled to true when aborted early.
+     * Non-existing paths matching an allowed extension are ignored unless @p includeMissingMatchingFiles is true.
+     */
+    static QStringList collectFilesByExtension(
+        const QStringList& inputPaths,
+        const QStringList& allowedExtensions,
+        const Core::Async::CancellationToken& token = {},
+        bool* outCancelled = nullptr,
+        bool nativeSeparators = false,
+        bool includeMissingMatchingFiles = false);
 
 private:
     static void copyDirectoryHelper(

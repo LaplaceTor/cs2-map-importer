@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "Application/Environment/VpkSignatureLeaseService.h"
+#include "Domain/Tool/Cs2PathLayout.h"
 #include "Core/Error/ExecutionGuard.h"
 #include <QDir>
 #include <QFileInfo>
@@ -113,7 +114,7 @@ Core::Result<VpkSignatureLeaseResult> VpkSignatureLeaseService::acquireLeaseInte
     }
 
     // Target is strictly: <cs2BasePath>/game/bin/win64/vpk.signatures
-    const QString targetPath = QDir(cs2BasePath.toString()).filePath(QStringLiteral("game/bin/win64/vpk.signatures"));
+    const QString targetPath = Domain::Tool::Cs2PathLayout::vpkSignaturesFile(cs2BasePath).toString();
     result.targetPath = targetPath;
     const QFileInfo targetInfo(targetPath);
 

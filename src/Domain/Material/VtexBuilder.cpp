@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Core/Error/ErrorCode.h"
+#include "Domain/Asset/AssetPath.h"
 
 namespace Domain::Material {
 
@@ -57,15 +58,6 @@ Core::Result<void> validateRelativePath(const QString& path)
         }
     }
 
-    if (path.contains(QLatin1Char(':'))) {
-        return Core::Result<void>::failure(
-            Core::Error::ErrorCode::InvalidPath,
-            QCoreApplication::translate(
-                "VtexBuilder",
-                "Texture input path must be relative and must not contain a drive specifier"),
-            path);
-    }
-
     if (path.contains(QLatin1Char('\\'))) {
         return Core::Result<void>::failure(
             Core::Error::ErrorCode::InvalidPath,
@@ -75,25 +67,13 @@ Core::Result<void> validateRelativePath(const QString& path)
             path);
     }
 
-    if (path.startsWith(QLatin1Char('/')) || path.endsWith(QLatin1Char('/'))) {
+    if (!Domain::Asset::AssetPath(path).isValid()) {
         return Core::Result<void>::failure(
             Core::Error::ErrorCode::InvalidPath,
             QCoreApplication::translate(
                 "VtexBuilder",
-                "Texture input path must be a relative file path"),
+                "Texture input path must be a valid relative file path"),
             path);
-    }
-
-    const QStringList segments = path.split(QLatin1Char('/'));
-    for (const QString& segment : segments) {
-        if (segment.isEmpty() || segment == QLatin1String("..")) {
-            return Core::Result<void>::failure(
-                Core::Error::ErrorCode::InvalidPath,
-                QCoreApplication::translate(
-                    "VtexBuilder",
-                    "Texture input path must not contain empty or parent traversal segments"),
-                path);
-        }
     }
 
     return Core::Result<void>::success();

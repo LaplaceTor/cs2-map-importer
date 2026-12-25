@@ -152,10 +152,7 @@ QString AssetPath::sanitizeAssetName(const QString& assetName, const QString& re
     return result;
 }
 
-QString AssetPath::normalizeAssetRelativePath(
-    const QString& rawPath,
-    QStringView requiredPrefix,
-    QStringView requiredExtension) {
+QString AssetPath::normalizeRelativePath(const QString& rawPath, bool toLower) {
     QString normalized = rawPath.trimmed();
     if (normalized.isEmpty()) {
         return {};
@@ -165,13 +162,40 @@ QString AssetPath::normalizeAssetRelativePath(
     while (normalized.startsWith(QLatin1Char('/'))) {
         normalized.remove(0, 1);
     }
+    while (normalized.startsWith(QStringLiteral("./"))) {
+        normalized.remove(0, 2);
+    }
     while (normalized.contains(QStringLiteral("//"))) {
         normalized.replace(QStringLiteral("//"), QStringLiteral("/"));
     }
+    while (normalized.endsWith(QLatin1Char('/'))) {
+        normalized.chop(1);
+    }
 
-    normalized = normalized.toLower();
+    if (toLower) {
+        normalized = normalized.toLower();
+    }
+
+    const AssetPath validated(normalized);
+    return validated.isValid() ? validated.toString() : QString();
+}
+
+QString AssetPath::normalizeAssetRelativePath(
+    const QString& rawPath,
+    QStringView requiredPrefix,
+    QStringView requiredExtension) {
+    QString normalized = normalizeRelativePath(rawPath, true);
+    if (normalized.isEmpty()) {
+        return {};
+    }
+
     if (!requiredPrefix.isEmpty()) {
         const QString prefix = requiredPrefix.toString().toLower();
+        // Collapse accidental duplicate prefixes such as "models/models/..."
+        const QString doubledPrefix = prefix + prefix;
+        while (normalized.startsWith(doubledPrefix)) {
+            normalized.remove(0, prefix.size());
+        }
         if (!normalized.startsWith(prefix)) {
             normalized.prepend(prefix);
         }

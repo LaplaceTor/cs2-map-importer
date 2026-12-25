@@ -39,6 +39,13 @@ public:
         QStringView requiredExtension = {});
 
     /**
+     * @brief Normalizes a relative path ('\' -> '/', strips leading '/' and './', collapses '//',
+     *        rejects absolute/drive/traversal segments via AssetPath validation), preserving case
+     *        unless @p toLower is true.
+     */
+    static QString normalizeRelativePath(const QString& rawPath, bool toLower = false);
+
+    /**
      * @brief Replaces the final extension of a relative asset path (or strips it when newExtension is empty).
      */
     static QString replaceExtension(const QString& relativePath, QStringView newExtension);

@@ -1,4 +1,5 @@
 #include "Domain/Model/Internal/PhyReader.h"
+#include "Core/Binary/BinaryReader.h"
 #include "Core/KeyValues/KeyValuesNode.h"
 #include "Core/KeyValues/KeyValuesReader.h"
 #include "Domain/Model/Internal/MdlStructs.h"
@@ -7,7 +8,6 @@
 #include <QSet>
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <vector>
 
 namespace Domain::Model::Internal {
@@ -15,14 +15,7 @@ namespace {
 
 constexpr double kInchesPerMeter = 1.0 / 0.0254; // 39.37007874015748
 
-template <typename T>
-bool readPod(QByteArrayView bytes, int64_t offset, T& out) noexcept {
-    if (offset < 0 || offset + static_cast<int64_t>(sizeof(T)) > bytes.size()) {
-        return false;
-    }
-    std::memcpy(&out, bytes.data() + offset, sizeof(T));
-    return true;
-}
+using Core::Binary::readPod;
 
 std::array<float, 3> applyPoseToBoneRigidInverse(
     const std::array<float, 12>& m,

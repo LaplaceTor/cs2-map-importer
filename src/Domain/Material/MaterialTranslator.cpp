@@ -10,6 +10,7 @@
 #include <optional>
 
 #include "Core/KeyValues/KeyValuesWriter.h"
+#include "Domain/Material/ColorSpace.h"
 #include "Domain/Material/MaterialProxyCompiler.h"
 #include "Domain/Material/MaterialTextureSynthesizer.h"
 
@@ -103,23 +104,8 @@ QString formatGrayVec4(float value)
     return formatVec4(value, value, value, 0.0f);
 }
 
-float srgbToLinear(float c) noexcept
-{
-    const float clamped = std::clamp(c, 0.0f, 1.0f);
-    if (clamped <= 0.04045f) {
-        return clamped / 12.92f;
-    }
-    return std::pow((clamped + 0.055f) / 1.055f, 2.4f);
-}
-
-float linearToSrgb(float c) noexcept
-{
-    const float clamped = std::clamp(c, 0.0f, 1.0f);
-    if (clamped <= 0.0031308f) {
-        return clamped * 12.92f;
-    }
-    return 1.055f * std::pow(clamped, 1.0f / 2.4f) - 0.055f;
-}
+using ColorSpace::linearToSrgb;
+using ColorSpace::srgbToLinear;
 
 std::array<float, 3> colorToLinear(const VmtColor& color) noexcept
 {

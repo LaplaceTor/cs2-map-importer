@@ -33,6 +33,7 @@ struct ValidatedBaseImport {
     QString s1GameInfoDir;
     QString cs2BaseDir;
     QString addonName;
+    Core::Path::FilesystemPath destContentDir;
     Core::Path::FilesystemPath source1ImportExe;
     Core::Path::FilesystemPath resourceCompilerExe;
     std::shared_ptr<const Domain::Package::VpkIndex> vpkIndex;

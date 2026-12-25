@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "Application/Particle/ParticleImportDTOs.h"
+#include "Application/Async/AsyncTaskSlot.h"
 #include "Application/Async/TaskHandle.h"
 #include "Core/Async/CancellationToken.h"
 #include "Core/Result/Result.h"
@@ -126,10 +127,8 @@ private:
     std::shared_ptr<Common::ImportPrerequisiteService> m_prerequisiteService;
     WorkflowRunner m_workflowRunner;
     mutable std::mutex m_mutex;
-    Async::TaskHandle m_activeTaskHandle;
-    Async::TaskHandle m_activeScanHandle;
-    std::atomic<int> m_activeImportsCount{0};
-    std::atomic<bool> m_isScanningMap{false};
+    Async::AsyncTaskSlot m_importSlot;
+    Async::AsyncTaskSlot m_mapScanSlot;
 };
 
 } // namespace Application::Particle

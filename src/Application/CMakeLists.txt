@@ -1,8 +1,10 @@
 qt_add_library(cs2importer_application STATIC
     Async/AsyncTaskRunner.h
+    Async/AsyncTaskSlot.h
     Async/SystemTaskLog.h
     Async/TaskHandle.h
     Common/BaseImportDTOs.h
+    Common/Internal/ImportServiceHelpers.h
     Common/ImportPrerequisiteService.h
     Common/ImportPrerequisiteService.cpp
     Environment/GameInstallationInfo.h

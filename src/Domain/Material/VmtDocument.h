@@ -9,26 +9,14 @@
 #include <cmath>
 #include <optional>
 
+#include "Domain/Material/ColorSpace.h"
+
 namespace Domain::Material {
 
 /**
  * @brief Source 1 VMT 2D texture coordinate transform ($basetexturetransform, etc.).
  */
-struct VmtTransform {
-    std::array<float, 2> center = {0.5f, 0.5f};
-    std::array<float, 2> scale = {1.0f, 1.0f};
-    float rotateDeg = 0.0f;
-    std::array<float, 2> translate = {0.0f, 0.0f};
-
-    bool isIdentity() const noexcept {
-        constexpr float kEps = 1e-5f;
-        return std::abs(scale[0] - 1.0f) <= kEps
-            && std::abs(scale[1] - 1.0f) <= kEps
-            && std::abs(rotateDeg) <= kEps
-            && std::abs(translate[0]) <= kEps
-            && std::abs(translate[1]) <= kEps;
-    }
-};
+using VmtTransform = UvTransform2D;
 
 /**
  * @brief Source 1 VMT color value normalized to [0..1] float range.

@@ -1,20 +1,114 @@
 #include <QCoreApplication>
 #include "UI/Controllers/MainController.h"
 #include "UI/ViewModels/LogViewModel.h"
+#include "Application/Environment/GameEnvironmentService.h"
 #include <QDir>
-#include <QDirIterator>
-#include <QFileInfo>
 #include <QGuiApplication>
-#include <QQmlEngine>
-#include <QSet>
-#include <QStyleHints>
 #include <QPointer>
+#include <QQmlEngine>
+#include <QStyleHints>
 
 #ifndef APP_VERSION
 #define APP_VERSION "2.0.0-dev"
 #endif
 
 namespace UI::Controllers {
+
+namespace {
+
+template <typename ResultT, typename SetBusyFn, typename DispatchFn, typename OnSuccessFn>
+void dispatchScanOperation(
+    MainController* controller,
+    bool serviceAvailable,
+    const QString& failTitle,
+    const QString& unavailableMsg,
+    const QString& defaultFailMsg,
+    SetBusyFn&& setBusy,
+    DispatchFn&& dispatch,
+    OnSuccessFn&& onSuccess)
+{
+    if (!serviceAvailable) {
+        emit controller->alertRequested(failTitle, unavailableMsg);
+        return;
+    }
+
+    setBusy(controller, true);
+    QPointer<MainController> self(controller);
+    dispatch([self, failTitle, defaultFailMsg, setBusy, onSuccess = std::forward<OnSuccessFn>(onSuccess)](
+                 const Core::Result<ResultT>& result) {
+        if (!self) {
+            return;
+        }
+        setBusy(self.data(), false);
+
+        if (result.isCancelled()) {
+            return;
+        }
+        if (result.isFailure()) {
+            emit self->alertRequested(
+                failTitle,
+                result.message().isEmpty() ? defaultFailMsg : result.message());
+            return;
+        }
+
+        onSuccess(self.data(), result.value());
+    });
+}
+
+template <typename ResultT, typename SetBusyFn, typename DispatchFn, typename OnSuccessFn, typename OnFailureFn>
+void dispatchImportOperation(
+    MainController* controller,
+    UI::ViewModels::LogViewModel* logViewModel,
+    bool serviceAvailable,
+    const QString& failTitle,
+    const QString& unavailableMsg,
+    const QString& cancelTitle,
+    const QString& cancelMsg,
+    const QString& defaultFailMsg,
+    SetBusyFn&& setBusy,
+    DispatchFn&& dispatch,
+    OnSuccessFn&& onSuccess,
+    OnFailureFn&& onFailure)
+{
+    if (logViewModel) {
+        logViewModel->collapseAll();
+    }
+
+    if (!serviceAvailable) {
+        onFailure(controller, unavailableMsg);
+        emit controller->alertRequested(failTitle, unavailableMsg);
+        return;
+    }
+
+    setBusy(controller, true);
+    QPointer<MainController> self(controller);
+    dispatch([self,
+              failTitle,
+              cancelTitle,
+              cancelMsg,
+              defaultFailMsg,
+              setBusy,
+              onSuccess = std::forward<OnSuccessFn>(onSuccess),
+              onFailure = std::forward<OnFailureFn>(onFailure)](
+                 const Core::Result<ResultT>& result) {
+        if (!self) {
+            return;
+        }
+        setBusy(self.data(), false);
+
+        if (result.isSuccess()) {
+            onSuccess(self.data(), result);
+        } else if (result.isCancelled()) {
+            emit self->alertRequested(cancelTitle, cancelMsg);
+        } else {
+            const QString errMsg = result.message().isEmpty() ? defaultFailMsg : result.message();
+            onFailure(self.data(), errMsg);
+            emit self->alertRequested(failTitle, errMsg);
+        }
+    });
+}
+
+} // anonymous namespace
 
 MainController::MainController(UI::ViewModels::LogViewModel* logViewModel, QObject* parent)
     : QObject(parent)
@@ -39,9 +133,48 @@ MainController::~MainController() {
     m_modelImportService.reset();
 }
 
+void MainController::setProcessing(bool busy) {
+    if (m_isProcessing == busy) {
+        return;
+    }
+    const bool wasBusy = isBusy();
+    m_isProcessing = busy;
+    emit isProcessingChanged();
+    if (wasBusy != isBusy()) {
+        emit isBusyChanged();
+    }
+}
+
+void MainController::setScanningMap(bool busy) {
+    if (m_isScanningMap == busy) {
+        return;
+    }
+    const bool wasBusy = isBusy();
+    m_isScanningMap = busy;
+    emit isScanningMapChanged();
+    if (wasBusy != isBusy()) {
+        emit isBusyChanged();
+    }
+}
+
+void MainController::setScanningMaterials(bool busy) {
+    if (m_isScanningMaterials == busy) {
+        return;
+    }
+    const bool wasBusy = isBusy();
+    m_isScanningMaterials = busy;
+    emit isScanningMaterialsChanged();
+    if (wasBusy != isBusy()) {
+        emit isBusyChanged();
+    }
+}
+
 void MainController::cancelAllOperations() {
     if (m_particleImportService && m_particleImportService->isImporting()) {
         m_particleImportService->cancelCurrentImport();
+    }
+    if (m_particleImportService && m_particleImportService->isScanningMap()) {
+        m_particleImportService->cancelCurrentMapScan();
     }
     if (m_materialConvertService && m_materialConvertService->isConverting()) {
         m_materialConvertService->cancelCurrentConversion();
@@ -60,78 +193,33 @@ void MainController::cancelAllOperations() {
     }
 }
 
+QString MainController::toNativePath(const QString& pathOrUrl) const {
+    const QString cleaned = Application::Environment::GameEnvironmentService::cleanPath(pathOrUrl);
+    return cleaned.isEmpty() ? QString() : QDir::toNativeSeparators(cleaned);
+}
+
+QStringList MainController::toNativePaths(const QStringList& pathsOrUrls) const {
+    QStringList result;
+    result.reserve(pathsOrUrls.size());
+    for (const QString& item : pathsOrUrls) {
+        const QString nativePath = toNativePath(item);
+        if (!nativePath.isEmpty()) {
+            result.append(nativePath);
+        }
+    }
+    return result;
+}
+
 QStringList MainController::expandSourcePaths(
     const QStringList& rawPaths,
     const QStringList& allowedExtensions) const
 {
-    QStringList normalizedExts;
-    normalizedExts.reserve(allowedExtensions.size());
-    for (const QString& ext : allowedExtensions) {
-        const QString trimmed = ext.trimmed().toLower();
-        if (!trimmed.isEmpty()) {
-            normalizedExts.append(trimmed);
-        }
-    }
-
-    auto matchesExtension = [&](const QString& filePath) -> bool {
-        if (normalizedExts.isEmpty()) {
-            return true;
-        }
-        const QString lower = filePath.toLower();
-        for (const QString& ext : normalizedExts) {
-            if (lower.endsWith(ext)) {
-                return true;
-            }
-        }
-        return false;
-    };
-
-    QStringList result;
-    QSet<QString> seen;
-
-    auto appendIfUnique = [&](const QString& filePath) {
-        const QString nativePath = QDir::toNativeSeparators(QDir::cleanPath(filePath));
-        const QString key = nativePath.toLower();
-        if (!seen.contains(key)) {
-            seen.insert(key);
-            result.append(nativePath);
-        }
-    };
-
-    for (const QString& raw : rawPaths) {
-        const QString trimmed = raw.trimmed();
-        if (trimmed.isEmpty()) {
-            continue;
-        }
-        const QFileInfo fi(trimmed);
-        if (!fi.exists()) {
-            continue;
-        }
-        if (fi.isFile()) {
-            if (matchesExtension(fi.absoluteFilePath())) {
-                appendIfUnique(fi.absoluteFilePath());
-            }
-        } else if (fi.isDir()) {
-            QStringList dirMatches;
-            QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
-            while (it.hasNext()) {
-                const QString candidate = it.next();
-                if (matchesExtension(candidate)) {
-                    dirMatches.append(candidate);
-                }
-            }
-            dirMatches.sort(Qt::CaseInsensitive);
-            for (const QString& matched : dirMatches) {
-                appendIfUnique(matched);
-            }
-        }
-    }
-
-    return result;
+    return Application::Environment::GameEnvironmentService::expandSourcePaths(
+        rawPaths, allowedExtensions);
 }
 
 void MainController::setActiveTab(int tab) {
-    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials) {
+    if (isBusy()) {
         emit alertRequested(
             QCoreApplication::translate("MainController", "Task in Progress"),
             QCoreApplication::translate("MainController", "An operation is currently executing. You cannot change tabs until the current operation completes.")
@@ -180,7 +268,7 @@ void MainController::applyTheme(const QString& themeName) {
 }
 
 void MainController::startImport() {
-    if (m_isProcessing) {
+    if (isBusy()) {
         return;
     }
     if (m_logViewModel) {
@@ -193,59 +281,33 @@ void MainController::startImport() {
     );
 }
 
-void MainController::scanMapParticles(
-    const QStringList& mapPaths
-) {
-    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || mapPaths.isEmpty()) {
-        return;
-    }
-
-    if (!m_particleImportService) {
-        emit alertRequested(
-            QCoreApplication::translate("MainController", "Map Scan Failed"),
-            QCoreApplication::translate("MainController", "Particle import service is not available."));
+void MainController::scanMapParticles(const QStringList& mapPaths) {
+    if (isBusy() || mapPaths.isEmpty()) {
         return;
     }
 
     Application::Particle::MapParticleScanRequest request;
     request.mapPaths = mapPaths;
 
-    m_isScanningMap = true;
-    emit isScanningMapChanged();
-
-    QPointer<MainController> self(this);
-    (void)m_particleImportService->scanMapParticlesAsync(
-        request,
-        [self](const Core::Result<Application::Particle::MapParticleScanResultDTO>& result) {
-            if (!self) {
-                return;
-            }
-            self->m_isScanningMap = false;
-            emit self->isScanningMapChanged();
-
-            if (result.isCancelled()) {
-                return;
-            }
-            if (result.isFailure()) {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Map Scan Failed"),
-                    result.message().isEmpty()
-                        ? QCoreApplication::translate("MainController", "Failed to scan particles from the selected BSP map file(s).")
-                        : result.message());
-                return;
-            }
-
-            const auto& data = result.value();
+    dispatchScanOperation<Application::Particle::MapParticleScanResultDTO>(
+        this,
+        static_cast<bool>(m_particleImportService),
+        QCoreApplication::translate("MainController", "Map Scan Failed"),
+        QCoreApplication::translate("MainController", "Particle import service is not available."),
+        QCoreApplication::translate("MainController", "Failed to scan particles from the selected BSP map file(s)."),
+        [](MainController* ctrl, bool busy) { ctrl->setScanningMap(busy); },
+        [this, request = std::move(request)](auto&& cb) mutable {
+            (void)m_particleImportService->scanMapParticlesAsync(request, std::forward<decltype(cb)>(cb));
+        },
+        [](MainController* ctrl, const Application::Particle::MapParticleScanResultDTO& data) {
             if (data.pcfRelativePaths.isEmpty()) {
-                emit self->alertRequested(
+                emit ctrl->alertRequested(
                     QCoreApplication::translate("MainController", "No Particles Found"),
                     QCoreApplication::translate("MainController", "No particle manifest (*_particles.txt) or embedded .pcf files were found in the selected BSP map file(s)."));
                 return;
             }
-
-            emit self->mapParticlesScanned(data.pcfRelativePaths, data.extraPackArchives, data.warnings);
-        }
-    );
+            emit ctrl->mapParticlesScanned(data.pcfRelativePaths, data.extraPackArchives, data.warnings);
+        });
 }
 
 void MainController::startParticleImport(
@@ -257,14 +319,10 @@ void MainController::startParticleImport(
     bool disableDiffuse,
     const QString& s1GameType,
     const QString& s1GameInfoDir,
-    const QStringList& extraPackArchives
-) {
-    if (m_isProcessing) {
+    const QStringList& extraPackArchives)
+{
+    if (isBusy()) {
         return;
-    }
-
-    if (m_logViewModel) {
-        m_logViewModel->collapseAll();
     }
 
     Application::Particle::ParticleImportRequest request;
@@ -278,71 +336,41 @@ void MainController::startParticleImport(
     request.disableDiffuse = disableDiffuse;
     request.gameId = s1GameType;
 
-    if (!m_particleImportService) {
-        const QString warningMsg = QCoreApplication::translate("MainController", "Particle import service is not available.");
-        emit particleImportFailed(warningMsg);
-        emit alertRequested(
-            QCoreApplication::translate("MainController", "Particle Import Failed"),
-            warningMsg);
-        return;
-    }
-
-    m_isProcessing = true;
-    emit isProcessingChanged();
-
-    QPointer<MainController> self(this);
-    // The handle's cancellation path is routed through the service (stopImport);
-    // the returned handle is intentionally not retained here.
-    (void)m_particleImportService->importParticlesAsync(
-        request,
-        [self](const Core::Result<Application::Particle::ParticleImportResult>& result) {
-            if (!self) {
-                return;
-            }
-            self->m_isProcessing = false;
-            emit self->isProcessingChanged();
-
-            if (result.isSuccess()) {
-                const auto& data = result.valueOr(Application::Particle::ParticleImportResult{});
-                const QString title = (data.totalFailed > 0)
-                    ? QCoreApplication::translate("MainController", "Particle Import Completed with Warnings")
-                    : QCoreApplication::translate("MainController", "Particle Import Complete");
-                emit self->alertRequested(
-                    title,
-                    result.message().isEmpty()
-                        ? QCoreApplication::translate("MainController", "All particles were successfully imported and compiled.")
-                        : result.message()
-                );
-            } else if (result.isCancelled()) {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Import Cancelled"),
-                    QCoreApplication::translate("MainController", "Particle import was cancelled by user.")
-                );
-            } else {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Particle Import Failed"),
-                    result.message().isEmpty()
-                        ? QCoreApplication::translate("MainController", "An error occurred during particle import.")
-                        : result.message()
-                );
-            }
-        }
-    );
+    dispatchImportOperation<Application::Particle::ParticleImportResult>(
+        this,
+        m_logViewModel,
+        static_cast<bool>(m_particleImportService),
+        QCoreApplication::translate("MainController", "Particle Import Failed"),
+        QCoreApplication::translate("MainController", "Particle import service is not available."),
+        QCoreApplication::translate("MainController", "Import Cancelled"),
+        QCoreApplication::translate("MainController", "Particle import was cancelled by user."),
+        QCoreApplication::translate("MainController", "An error occurred during particle import."),
+        [](MainController* ctrl, bool busy) { ctrl->setProcessing(busy); },
+        [this, request = std::move(request)](auto&& cb) mutable {
+            (void)m_particleImportService->importParticlesAsync(request, std::forward<decltype(cb)>(cb));
+        },
+        [](MainController* ctrl, const Core::Result<Application::Particle::ParticleImportResult>& result) {
+            const auto& data = result.valueOr(Application::Particle::ParticleImportResult{});
+            const QString title = (data.totalFailed > 0)
+                ? QCoreApplication::translate("MainController", "Particle Import Completed with Warnings")
+                : QCoreApplication::translate("MainController", "Particle Import Complete");
+            emit ctrl->alertRequested(
+                title,
+                result.message().isEmpty()
+                    ? QCoreApplication::translate("MainController", "All particles were successfully imported and compiled.")
+                    : result.message());
+        },
+        [](MainController* ctrl, const QString& errMsg) {
+            emit ctrl->particleImportFailed(errMsg);
+        });
 }
 
 void MainController::scanMapMaterials(
     const QStringList& mapPaths,
     const QString& source1GameDir,
-    const QString& s1GameInfoDir
-) {
-    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || mapPaths.isEmpty()) {
-        return;
-    }
-
-    if (!m_materialConvertService) {
-        emit alertRequested(
-            QCoreApplication::translate("MainController", "Map Scan Failed"),
-            QCoreApplication::translate("MainController", "Material conversion service is not available."));
+    const QString& s1GameInfoDir)
+{
+    if (isBusy() || mapPaths.isEmpty()) {
         return;
     }
 
@@ -351,32 +379,17 @@ void MainController::scanMapMaterials(
     request.source1GameDir = source1GameDir;
     request.s1GameInfoDir = s1GameInfoDir;
 
-    m_isScanningMap = true;
-    emit isScanningMapChanged();
-
-    QPointer<MainController> self(this);
-    (void)m_materialConvertService->scanMapMaterialsAsync(
-        request,
-        [self](const Core::Result<Application::Material::MapMaterialScanResultDTO>& result) {
-            if (!self) {
-                return;
-            }
-            self->m_isScanningMap = false;
-            emit self->isScanningMapChanged();
-
-            if (result.isCancelled()) {
-                return;
-            }
-            if (result.isFailure()) {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Map Scan Failed"),
-                    result.message().isEmpty()
-                        ? QCoreApplication::translate("MainController", "Failed to scan materials from the selected map file(s).")
-                        : result.message());
-                return;
-            }
-
-            const auto& data = result.value();
+    dispatchScanOperation<Application::Material::MapMaterialScanResultDTO>(
+        this,
+        static_cast<bool>(m_materialConvertService),
+        QCoreApplication::translate("MainController", "Map Scan Failed"),
+        QCoreApplication::translate("MainController", "Material conversion service is not available."),
+        QCoreApplication::translate("MainController", "Failed to scan materials from the selected map file(s)."),
+        [](MainController* ctrl, bool busy) { ctrl->setScanningMap(busy); },
+        [this, request = std::move(request)](auto&& cb) mutable {
+            (void)m_materialConvertService->scanMapMaterialsAsync(request, std::forward<decltype(cb)>(cb));
+        },
+        [](MainController* ctrl, const Application::Material::MapMaterialScanResultDTO& data) {
             QStringList entries;
             entries.reserve(data.skyboxNames.size() + data.materialRelativePaths.size());
             for (const QString& sky : data.skyboxNames) {
@@ -387,70 +400,44 @@ void MainController::scanMapMaterials(
             }
 
             if (entries.isEmpty()) {
-                emit self->alertRequested(
+                emit ctrl->alertRequested(
                     QCoreApplication::translate("MainController", "No Materials Found"),
                     QCoreApplication::translate("MainController", "No importable materials or skyboxes were found in the selected map file(s)."));
                 return;
             }
-
-            emit self->mapMaterialsScanned(entries, data.extraPackArchives, data.warnings);
-        }
-    );
+            emit ctrl->mapMaterialsScanned(entries, data.extraPackArchives, data.warnings);
+        });
 }
 
 void MainController::scanMaterialSources(const QStringList& rawPaths) {
-    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || rawPaths.isEmpty()) {
-        return;
-    }
-
-    if (!m_materialConvertService) {
-        emit alertRequested(
-            QCoreApplication::translate("MainController", "Material Scan Failed"),
-            QCoreApplication::translate("MainController", "Material conversion service is not available."));
+    if (isBusy() || rawPaths.isEmpty()) {
         return;
     }
 
     Application::Material::MaterialSourceScanRequest request;
     request.rawPaths = rawPaths;
 
-    m_isScanningMaterials = true;
-    emit isScanningMaterialsChanged();
-
-    QPointer<MainController> self(this);
-    (void)m_materialConvertService->scanMaterialSourcesAsync(
-        request,
-        [self](const Core::Result<Application::Material::MaterialSourceScanResultDTO>& result) {
-            if (!self) {
-                return;
-            }
-            self->m_isScanningMaterials = false;
-            emit self->isScanningMaterialsChanged();
-
-            if (result.isCancelled()) {
-                return;
-            }
-            if (result.isFailure()) {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Material Scan Failed"),
-                    result.message().isEmpty()
-                        ? QCoreApplication::translate("MainController", "Failed to scan the selected material files or folders.")
-                        : result.message());
-                return;
-            }
-
-            const auto& data = result.value();
+    dispatchScanOperation<Application::Material::MaterialSourceScanResultDTO>(
+        this,
+        static_cast<bool>(m_materialConvertService),
+        QCoreApplication::translate("MainController", "Material Scan Failed"),
+        QCoreApplication::translate("MainController", "Material conversion service is not available."),
+        QCoreApplication::translate("MainController", "Failed to scan the selected material files or folders."),
+        [](MainController* ctrl, bool busy) { ctrl->setScanningMaterials(busy); },
+        [this, request = std::move(request)](auto&& cb) mutable {
+            (void)m_materialConvertService->scanMaterialSourcesAsync(request, std::forward<decltype(cb)>(cb));
+        },
+        [](MainController* ctrl, const Application::Material::MaterialSourceScanResultDTO& data) {
             if (data.acceptedPaths.isEmpty()) {
-                emit self->alertRequested(
+                emit ctrl->alertRequested(
                     QCoreApplication::translate("MainController", "No Matching Files Found"),
                     QCoreApplication::translate(
                         "MainController",
                         "No .vmt files or legacy_import .vmat files were found in the selected files or folder."));
                 return;
             }
-
-            emit self->materialSourcesScanned(data.acceptedPaths);
-        }
-    );
+            emit ctrl->materialSourcesScanned(data.acceptedPaths);
+        });
 }
 
 void MainController::startMaterialConversion(
@@ -461,14 +448,10 @@ void MainController::startMaterialConversion(
     bool overwriteNativeAssets,
     const QString& s1GameType,
     const QString& s1GameInfoDir,
-    const QStringList& extraPackArchives
-) {
-    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials) {
+    const QStringList& extraPackArchives)
+{
+    if (isBusy()) {
         return;
-    }
-
-    if (m_logViewModel) {
-        m_logViewModel->collapseAll();
     }
 
     Application::Material::MaterialConvertRequest request;
@@ -507,87 +490,58 @@ void MainController::startMaterialConversion(
         }
     }
     request.allowExplicitSkyboxes = !request.skyboxNames.isEmpty();
-
-    if (!m_materialConvertService) {
-        const QString warningMsg = QCoreApplication::translate(
-            "MainController",
-            "Material conversion service is not available.");
-        emit materialConversionFailed(warningMsg);
-        emit alertRequested(
-            QCoreApplication::translate("MainController", "Material Conversion Failed"),
-            warningMsg);
-        return;
-    }
-
-    m_isProcessing = true;
-    emit isProcessingChanged();
-
     const bool hadSkyboxes = !request.skyboxNames.isEmpty();
-    QPointer<MainController> self(this);
-    (void)m_materialConvertService->convertMaterialsAsync(
-        request,
-        [self, hadSkyboxes](const Core::Result<Application::Material::MaterialConvertResultDTO>& result) {
-            if (!self) {
-                return;
-            }
-            self->m_isProcessing = false;
-            emit self->isProcessingChanged();
 
-            if (result.isSuccess()) {
-                const auto& data = result.valueOr(Application::Material::MaterialConvertResultDTO{});
-                const bool hasIssues = (data.failedCount > 0 || data.skippedUnsupported > 0);
-                const QString title = hasIssues
-                    ? QCoreApplication::translate("MainController", "Material Conversion Completed with Warnings")
-                    : QCoreApplication::translate("MainController", "Material Conversion Complete");
-                const QString summary = (hadSkyboxes || data.convertedSkyboxes > 0)
-                    ? QCoreApplication::translate(
-                        "MainController",
-                        "Converted materials: %1\nConverted skyboxes: %2\nCompiled: %3\nSkipped (native CS2): %4\nSkipped (unsupported): %5\nFailed: %6")
-                        .arg(data.convertedMaterials)
-                        .arg(data.convertedSkyboxes)
-                        .arg(data.compiledCount)
-                        .arg(data.skippedNative)
-                        .arg(data.skippedUnsupported)
-                        .arg(data.failedCount)
-                    : QCoreApplication::translate(
-                        "MainController",
-                        "Converted: %1\nCompiled: %2\nSkipped (native CS2): %3\nSkipped (unsupported): %4\nFailed: %5")
-                        .arg(data.convertedMaterials)
-                        .arg(data.compiledCount)
-                        .arg(data.skippedNative)
-                        .arg(data.skippedUnsupported)
-                        .arg(data.failedCount);
-                emit self->alertRequested(title, summary);
-            } else if (result.isCancelled()) {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Conversion Cancelled"),
-                    QCoreApplication::translate("MainController", "Material conversion was cancelled by user."));
-            } else {
-                const QString errMsg = result.message().isEmpty()
-                    ? QCoreApplication::translate("MainController", "An error occurred during material conversion.")
-                    : result.message();
-                emit self->materialConversionFailed(errMsg);
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Material Conversion Failed"),
-                    errMsg);
-            }
-        }
-    );
+    dispatchImportOperation<Application::Material::MaterialConvertResultDTO>(
+        this,
+        m_logViewModel,
+        static_cast<bool>(m_materialConvertService),
+        QCoreApplication::translate("MainController", "Material Conversion Failed"),
+        QCoreApplication::translate("MainController", "Material conversion service is not available."),
+        QCoreApplication::translate("MainController", "Conversion Cancelled"),
+        QCoreApplication::translate("MainController", "Material conversion was cancelled by user."),
+        QCoreApplication::translate("MainController", "An error occurred during material conversion."),
+        [](MainController* ctrl, bool busy) { ctrl->setProcessing(busy); },
+        [this, request = std::move(request)](auto&& cb) mutable {
+            (void)m_materialConvertService->convertMaterialsAsync(request, std::forward<decltype(cb)>(cb));
+        },
+        [hadSkyboxes](MainController* ctrl, const Core::Result<Application::Material::MaterialConvertResultDTO>& result) {
+            const auto& data = result.valueOr(Application::Material::MaterialConvertResultDTO{});
+            const bool hasIssues = (data.failedCount > 0 || data.skippedUnsupported > 0);
+            const QString title = hasIssues
+                ? QCoreApplication::translate("MainController", "Material Conversion Completed with Warnings")
+                : QCoreApplication::translate("MainController", "Material Conversion Complete");
+            const QString summary = (hadSkyboxes || data.convertedSkyboxes > 0)
+                ? QCoreApplication::translate(
+                    "MainController",
+                    "Converted materials: %1\nConverted skyboxes: %2\nCompiled: %3\nSkipped (native CS2): %4\nSkipped (unsupported): %5\nFailed: %6")
+                    .arg(data.convertedMaterials)
+                    .arg(data.convertedSkyboxes)
+                    .arg(data.compiledCount)
+                    .arg(data.skippedNative)
+                    .arg(data.skippedUnsupported)
+                    .arg(data.failedCount)
+                : QCoreApplication::translate(
+                    "MainController",
+                    "Converted: %1\nCompiled: %2\nSkipped (native CS2): %3\nSkipped (unsupported): %4\nFailed: %5")
+                    .arg(data.convertedMaterials)
+                    .arg(data.compiledCount)
+                    .arg(data.skippedNative)
+                    .arg(data.skippedUnsupported)
+                    .arg(data.failedCount);
+            emit ctrl->alertRequested(title, summary);
+        },
+        [](MainController* ctrl, const QString& errMsg) {
+            emit ctrl->materialConversionFailed(errMsg);
+        });
 }
 
 void MainController::scanMapModels(
     const QStringList& mapPaths,
     const QString& source1GameDir,
-    const QString& s1GameInfoDir
-) {
-    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials || mapPaths.isEmpty()) {
-        return;
-    }
-
-    if (!m_modelImportService) {
-        emit alertRequested(
-            QCoreApplication::translate("MainController", "Map Scan Failed"),
-            QCoreApplication::translate("MainController", "Model import service is not available."));
+    const QString& s1GameInfoDir)
+{
+    if (isBusy() || mapPaths.isEmpty()) {
         return;
     }
 
@@ -596,42 +550,25 @@ void MainController::scanMapModels(
     request.source1GameDir = source1GameDir;
     request.s1GameInfoDir = s1GameInfoDir;
 
-    m_isScanningMap = true;
-    emit isScanningMapChanged();
-
-    QPointer<MainController> self(this);
-    (void)m_modelImportService->scanMapModelsAsync(
-        request,
-        [self](const Core::Result<Application::Model::MapModelScanResultDTO>& result) {
-            if (!self) {
-                return;
-            }
-            self->m_isScanningMap = false;
-            emit self->isScanningMapChanged();
-
-            if (result.isCancelled()) {
-                return;
-            }
-            if (result.isFailure()) {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Map Scan Failed"),
-                    result.message().isEmpty()
-                        ? QCoreApplication::translate("MainController", "Failed to scan models from the selected map file(s).")
-                        : result.message());
-                return;
-            }
-
-            const auto& data = result.value();
+    dispatchScanOperation<Application::Model::MapModelScanResultDTO>(
+        this,
+        static_cast<bool>(m_modelImportService),
+        QCoreApplication::translate("MainController", "Map Scan Failed"),
+        QCoreApplication::translate("MainController", "Model import service is not available."),
+        QCoreApplication::translate("MainController", "Failed to scan models from the selected map file(s)."),
+        [](MainController* ctrl, bool busy) { ctrl->setScanningMap(busy); },
+        [this, request = std::move(request)](auto&& cb) mutable {
+            (void)m_modelImportService->scanMapModelsAsync(request, std::forward<decltype(cb)>(cb));
+        },
+        [](MainController* ctrl, const Application::Model::MapModelScanResultDTO& data) {
             if (data.modelRelativePaths.isEmpty()) {
-                emit self->alertRequested(
+                emit ctrl->alertRequested(
                     QCoreApplication::translate("MainController", "No Models Found"),
                     QCoreApplication::translate("MainController", "No importable models were found in the selected map file(s)."));
                 return;
             }
-
-            emit self->mapModelsScanned(data.modelRelativePaths, data.extraPackArchives, data.warnings);
-        }
-    );
+            emit ctrl->mapModelsScanned(data.modelRelativePaths, data.extraPackArchives, data.warnings);
+        });
 }
 
 void MainController::startModelImport(
@@ -648,14 +585,10 @@ void MainController::startModelImport(
     int characterRigMode,
     const QString& s1GameType,
     const QString& s1GameInfoDir,
-    const QStringList& extraPackArchives
-) {
-    if (m_isProcessing || m_isScanningMap || m_isScanningMaterials) {
+    const QStringList& extraPackArchives)
+{
+    if (isBusy()) {
         return;
-    }
-
-    if (m_logViewModel) {
-        m_logViewModel->collapseAll();
     }
 
     Application::Model::ModelImportRequest request;
@@ -674,84 +607,42 @@ void MainController::startModelImport(
     request.skipModelMaterials = skipModelMaterials;
     request.characterRigMode = characterRigMode;
 
-    if (!m_modelImportService) {
-        const QString warningMsg = QCoreApplication::translate(
-            "MainController",
-            "Model import service is not available.");
-        emit modelImportFailed(warningMsg);
-        emit alertRequested(
-            QCoreApplication::translate("MainController", "Model Import Failed"),
-            warningMsg);
-        return;
-    }
-
-    m_isProcessing = true;
-    emit isProcessingChanged();
-
-    QPointer<MainController> self(this);
-    (void)m_modelImportService->importModelsAsync(
-        request,
-        [self](const Core::Result<Application::Model::ModelImportResultDTO>& result) {
-            if (!self) {
-                return;
-            }
-            self->m_isProcessing = false;
-            emit self->isProcessingChanged();
-
-            if (result.isSuccess()) {
-                const auto& data = result.valueOr(Application::Model::ModelImportResultDTO{});
-                const bool hasIssues = (data.failedModels > 0 || !data.errors.isEmpty());
-                const QString title = hasIssues
-                    ? QCoreApplication::translate("MainController", "Model Import Completed with Warnings")
-                    : QCoreApplication::translate("MainController", "Model Import Complete");
-                const QString summary = QCoreApplication::translate(
-                    "MainController",
-                    "Converted models: %1\nConverted materials: %2\nCompiled: %3\nSkipped (native CS2): %4\nFailed: %5")
-                    .arg(data.convertedModels)
-                    .arg(data.convertedMaterials)
-                    .arg(data.compiledCount)
-                    .arg(data.skippedNative)
-                    .arg(data.failedModels);
-                emit self->alertRequested(title, summary);
-            } else if (result.isCancelled()) {
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Import Cancelled"),
-                    QCoreApplication::translate("MainController", "Model import was cancelled by user."));
-            } else {
-                const QString errMsg = result.message().isEmpty()
-                    ? QCoreApplication::translate("MainController", "An error occurred during model import.")
-                    : result.message();
-                emit self->modelImportFailed(errMsg);
-                emit self->alertRequested(
-                    QCoreApplication::translate("MainController", "Model Import Failed"),
-                    errMsg);
-            }
-        }
-    );
+    dispatchImportOperation<Application::Model::ModelImportResultDTO>(
+        this,
+        m_logViewModel,
+        static_cast<bool>(m_modelImportService),
+        QCoreApplication::translate("MainController", "Model Import Failed"),
+        QCoreApplication::translate("MainController", "Model import service is not available."),
+        QCoreApplication::translate("MainController", "Import Cancelled"),
+        QCoreApplication::translate("MainController", "Model import was cancelled by user."),
+        QCoreApplication::translate("MainController", "An error occurred during model import."),
+        [](MainController* ctrl, bool busy) { ctrl->setProcessing(busy); },
+        [this, request = std::move(request)](auto&& cb) mutable {
+            (void)m_modelImportService->importModelsAsync(request, std::forward<decltype(cb)>(cb));
+        },
+        [](MainController* ctrl, const Core::Result<Application::Model::ModelImportResultDTO>& result) {
+            const auto& data = result.valueOr(Application::Model::ModelImportResultDTO{});
+            const bool hasIssues = (data.failedModels > 0 || !data.errors.isEmpty());
+            const QString title = hasIssues
+                ? QCoreApplication::translate("MainController", "Model Import Completed with Warnings")
+                : QCoreApplication::translate("MainController", "Model Import Complete");
+            const QString summary = QCoreApplication::translate(
+                "MainController",
+                "Converted models: %1\nConverted materials: %2\nCompiled: %3\nSkipped (native CS2): %4\nFailed: %5")
+                .arg(data.convertedModels)
+                .arg(data.convertedMaterials)
+                .arg(data.compiledCount)
+                .arg(data.skippedNative)
+                .arg(data.failedModels);
+            emit ctrl->alertRequested(title, summary);
+        },
+        [](MainController* ctrl, const QString& errMsg) {
+            emit ctrl->modelImportFailed(errMsg);
+        });
 }
 
 void MainController::stopImport() {
-    if (m_particleImportService && m_particleImportService->isImporting()) {
-        m_particleImportService->cancelCurrentImport();
-    }
-    if (m_particleImportService && m_particleImportService->isScanningMap()) {
-        m_particleImportService->cancelCurrentMapScan();
-    }
-    if (m_materialConvertService && m_materialConvertService->isConverting()) {
-        m_materialConvertService->cancelCurrentConversion();
-    }
-    if (m_materialConvertService && m_materialConvertService->isScanningMap()) {
-        m_materialConvertService->cancelCurrentMapScan();
-    }
-    if (m_materialConvertService && m_materialConvertService->isScanningSources()) {
-        m_materialConvertService->cancelCurrentSourceScan();
-    }
-    if (m_modelImportService && m_modelImportService->isImporting()) {
-        m_modelImportService->cancelCurrentImport();
-    }
-    if (m_modelImportService && m_modelImportService->isScanningMap()) {
-        m_modelImportService->cancelCurrentMapScan();
-    }
+    cancelAllOperations();
 }
 
 void MainController::checkForUpdates() {
@@ -767,4 +658,3 @@ void MainController::toggleLogWindow() {
 }
 
 } // namespace UI::Controllers
-

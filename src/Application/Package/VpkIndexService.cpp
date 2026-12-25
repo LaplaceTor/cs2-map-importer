@@ -747,43 +747,35 @@ void VpkIndexService::setActiveSource1Game(const QString& gameId, const QString&
     setActiveSource1Game(gameId, Core::Path::FilesystemPath(gameInfoPathOrDir));
 }
 
-void VpkIndexService::dispatchIndexReady(const QString& gameId) {
-    if (QThread::currentThread() == thread()) {
-        emit indexReady(gameId);
-    } else {
-        auto weakSelf = weak_from_this();
-        QMetaObject::invokeMethod(this, [weakSelf, gameId]() {
-            if (auto self = weakSelf.lock()) {
-                emit self->indexReady(gameId);
-            }
-        }, Qt::QueuedConnection);
+namespace {
+
+template <typename Fn>
+void dispatchOnOwnerThread(VpkIndexService* service, Fn&& fn)
+{
+    if (QThread::currentThread() == service->thread()) {
+        fn(*service);
+        return;
     }
+    auto weakSelf = service->weak_from_this();
+    QMetaObject::invokeMethod(service, [weakSelf, fn = std::forward<Fn>(fn)]() mutable {
+        if (auto self = weakSelf.lock()) {
+            fn(*self);
+        }
+    }, Qt::QueuedConnection);
+}
+
+} // namespace
+
+void VpkIndexService::dispatchIndexReady(const QString& gameId) {
+    dispatchOnOwnerThread(this, [gameId](VpkIndexService& s) { emit s.indexReady(gameId); });
 }
 
 void VpkIndexService::dispatchIndexUpdated(const QString& gameId) {
-    if (QThread::currentThread() == thread()) {
-        emit indexUpdated(gameId);
-    } else {
-        auto weakSelf = weak_from_this();
-        QMetaObject::invokeMethod(this, [weakSelf, gameId]() {
-            if (auto self = weakSelf.lock()) {
-                emit self->indexUpdated(gameId);
-            }
-        }, Qt::QueuedConnection);
-    }
+    dispatchOnOwnerThread(this, [gameId](VpkIndexService& s) { emit s.indexUpdated(gameId); });
 }
 
 void VpkIndexService::dispatchIndexPersistenceFailed(const QString& key, const QString& errorMsg) {
-    if (QThread::currentThread() == thread()) {
-        emit indexPersistenceFailed(key, errorMsg);
-    } else {
-        auto weakSelf = weak_from_this();
-        QMetaObject::invokeMethod(this, [weakSelf, key, errorMsg]() {
-            if (auto self = weakSelf.lock()) {
-                emit self->indexPersistenceFailed(key, errorMsg);
-            }
-        }, Qt::QueuedConnection);
-    }
+    dispatchOnOwnerThread(this, [key, errorMsg](VpkIndexService& s) { emit s.indexPersistenceFailed(key, errorMsg); });
 }
 
 } // namespace Application::Package

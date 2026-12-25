@@ -14,19 +14,15 @@
 #include <cstring>
 #include <vector>
 
+#include "Core/Binary/BinaryReader.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/AtomicFile.h"
 #include "Core/FileSystem/FileSystem.h"
+#include "Domain/Material/TextureIO.h"
+#include "Domain/Material/TgaCodec.h"
 #include "Domain/Material/VtfCodec.h"
 
 namespace Domain::Material {
-
-namespace Detail {
-Core::Result<std::vector<float>> readVtfMip0RgbaFloat(
-    const Core::Path::FilesystemPath& path,
-    int& outWidth,
-    int& outHeight);
-} // namespace Detail
 
 namespace {
 
@@ -113,40 +109,25 @@ Core::Result<std::vector<std::byte>> encodeWithQImageWriter(
     return Core::Result<std::vector<std::byte>>::success(std::move(out));
 }
 
-std::vector<std::byte> encodeTga32(const QImage& rgbaImage)
+Core::Result<TextureImage> readVtfFloatImage(const Core::Path::FilesystemPath& vtfPath)
 {
-    const int width = rgbaImage.width();
-    const int height = rgbaImage.height();
-    constexpr std::size_t kTgaHeaderSize = 18;
-    std::vector<std::byte> out(
-        kTgaHeaderSize + static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u,
-        std::byte{0});
-
-    out[2] = std::byte{2}; // Uncompressed true-color
-    out[12] = static_cast<std::byte>(width & 0xFF);
-    out[13] = static_cast<std::byte>((width >> 8) & 0xFF);
-    out[14] = static_cast<std::byte>(height & 0xFF);
-    out[15] = static_cast<std::byte>((height >> 8) & 0xFF);
-    out[16] = std::byte{32};   // 32 bits per pixel (BGRA)
-    out[17] = std::byte{0x28}; // Top-down origin (0x20) + 8-bit alpha (0x08)
-
-    std::byte* dst = out.data() + kTgaHeaderSize;
-    for (int y = 0; y < height; ++y) {
-        const std::uint8_t* row = rgbaImage.constScanLine(y);
-        for (int x = 0; x < width; ++x) {
-            const std::uint8_t* px = row + x * 4;
-            dst[0] = static_cast<std::byte>(px[2]); // B
-            dst[1] = static_cast<std::byte>(px[1]); // G
-            dst[2] = static_cast<std::byte>(px[0]); // R
-            dst[3] = static_cast<std::byte>(px[3]); // A
-            dst += 4;
-        }
+    Core::Error::ExecutionContext ctx{
+        .stage = QStringLiteral("Reading VTF file"),
+        .resourcePath = vtfPath.toString(),
+    };
+    auto bytesRes = Core::Error::ExecutionGuard::guard([&]() -> Core::Result<QByteArray> {
+        return Core::Result<QByteArray>::success(Core::FileSystem::FileSystem::readAll(vtfPath.toString()));
+    }, ctx);
+    if (bytesRes.isFailure()) {
+        return Core::Result<TextureImage>::failure(bytesRes.error());
     }
-    return out;
+    return VtfCodec::readFloatSlice(Core::Binary::asByteSpan(bytesRes.value()), VtfSliceSelector{}, vtfPath.toString());
 }
 
-std::vector<std::byte> encodeRadianceHdr(const std::vector<float>& rgbaFloat, int width, int height)
+std::vector<std::byte> encodeRadianceHdr(const TextureImage& rgbaFloat)
 {
+    const int width = rgbaFloat.width();
+    const int height = rgbaFloat.height();
     const QByteArray header = QByteArrayLiteral("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ")
         + QByteArray::number(height)
         + QByteArrayLiteral(" +X ")
@@ -157,11 +138,14 @@ std::vector<std::byte> encodeRadianceHdr(const std::vector<float>& rgbaFloat, in
     std::vector<std::byte> out(static_cast<std::size_t>(header.size()) + pixelCount * 4u);
     std::memcpy(out.data(), header.constData(), static_cast<std::size_t>(header.size()));
 
+    const float* planeR = rgbaFloat.planeData(0);
+    const float* planeG = rgbaFloat.planeData(1);
+    const float* planeB = rgbaFloat.planeData(2);
     std::byte* dst = out.data() + header.size();
     for (std::size_t i = 0; i < pixelCount; ++i) {
-        const float r = std::max(0.0f, rgbaFloat[i * 4u + 0]);
-        const float g = std::max(0.0f, rgbaFloat[i * 4u + 1]);
-        const float b = std::max(0.0f, rgbaFloat[i * 4u + 2]);
+        const float r = std::max(0.0f, planeR[i]);
+        const float g = std::max(0.0f, planeG[i]);
+        const float b = std::max(0.0f, planeB[i]);
         const float maxComp = std::max({r, g, b});
 
         if (!std::isfinite(maxComp) || maxComp < 1e-32f) {
@@ -206,14 +190,12 @@ Core::Result<std::vector<std::byte>> VtfConverter::convertToImageBuffer(
     ImageFileFormat format)
 {
     if (format == ImageFileFormat::Hdr) {
-        int width = 0;
-        int height = 0;
-        auto floatRes = Detail::readVtfMip0RgbaFloat(vtfPath, width, height);
+        auto floatRes = readVtfFloatImage(vtfPath);
         if (floatRes.isFailure()) {
             return Core::Result<std::vector<std::byte>>::failure(floatRes.error());
         }
         return Core::Result<std::vector<std::byte>>::success(
-            encodeRadianceHdr(floatRes.value(), width, height));
+            encodeRadianceHdr(floatRes.value()));
     }
 
     auto readRes = VtfCodec::read(vtfPath);
@@ -228,7 +210,7 @@ Core::Result<std::vector<std::byte>> VtfConverter::convertToImageBuffer(
             prepareImageForQtFormat(image, format), spec.format, spec.quality, vtfPath);
     }
     if (format == ImageFileFormat::Tga) {
-        return Core::Result<std::vector<std::byte>>::success(encodeTga32(image));
+        return Core::Result<std::vector<std::byte>>::success(TgaCodec::encodeRgba32(image));
     }
 
     return Core::Result<std::vector<std::byte>>::failure(
@@ -261,20 +243,22 @@ Core::Result<void> VtfConverter::convertToImageFile(
     QImage preparedImage;
     std::vector<std::byte> encodedBytes;
     if (format == ImageFileFormat::Hdr) {
-        int width = 0;
-        int height = 0;
-        auto floatRes = Detail::readVtfMip0RgbaFloat(vtfPath, width, height);
+        auto floatRes = readVtfFloatImage(vtfPath);
         if (floatRes.isFailure()) {
             return Core::Result<void>::failure(floatRes.error());
         }
-        encodedBytes = encodeRadianceHdr(floatRes.value(), width, height);
+        encodedBytes = encodeRadianceHdr(floatRes.value());
     } else {
         auto readRes = VtfCodec::read(vtfPath);
         if (readRes.isFailure()) {
             return Core::Result<void>::failure(readRes.error());
         }
+        if (format == ImageFileFormat::Png
+            && destImagePath.extension().compare(QLatin1String("png"), Qt::CaseInsensitive) == 0) {
+            return TextureIO::writeImage(destImagePath, readRes.value(), expectedBaseDir);
+        }
         if (format == ImageFileFormat::Tga) {
-            encodedBytes = encodeTga32(readRes.value());
+            encodedBytes = TgaCodec::encodeRgba32(readRes.value());
         } else {
             preparedImage = prepareImageForQtFormat(readRes.value(), format);
         }

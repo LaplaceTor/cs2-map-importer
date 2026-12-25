@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 
+#include "Application/Async/AsyncTaskSlot.h"
 #include "Application/Async/TaskHandle.h"
 #include "Application/Material/MaterialConvertDTOs.h"
 #include "Core/Result/Result.h"
@@ -127,12 +128,9 @@ signals:
 private:
     std::shared_ptr<Common::ImportPrerequisiteService> m_prerequisiteService;
     mutable std::mutex m_mutex;
-    Async::TaskHandle m_activeTaskHandle;
-    Async::TaskHandle m_activeScanHandle;
-    Async::TaskHandle m_activeSourceScanHandle;
-    std::atomic<bool> m_isConverting{false};
-    std::atomic<bool> m_isScanningMap{false};
-    std::atomic<bool> m_isScanningSources{false};
+    Async::AsyncTaskSlot m_convertSlot;
+    Async::AsyncTaskSlot m_mapScanSlot;
+    Async::AsyncTaskSlot m_sourceScanSlot;
 };
 
 } // namespace Application::Material

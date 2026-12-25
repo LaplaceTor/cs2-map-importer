@@ -55,17 +55,7 @@ ConvertSoundscapeResult toApplicationResult(
 Core::Result<ConvertSoundscapeResult> mapWorkflowResult(
     const Core::Result<Workflow::Soundscape::SoundscapeWorkflowResult>& wfRes)
 {
-    if (wfRes.isSuccess()) {
-        return Core::Result<ConvertSoundscapeResult>::success(
-            toApplicationResult(wfRes.value()), wfRes.message());
-    }
-    if (wfRes.isCancelled()) {
-        return Core::Result<ConvertSoundscapeResult>::cancelled(wfRes.message());
-    }
-    if (wfRes.isSkipped()) {
-        return Core::Result<ConvertSoundscapeResult>::skipped(wfRes.message());
-    }
-    return Core::Result<ConvertSoundscapeResult>::failure(wfRes.error(), wfRes.message());
+    return wfRes.map(toApplicationResult);
 }
 
 } // namespace

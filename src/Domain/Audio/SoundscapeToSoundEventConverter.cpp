@@ -1,3 +1,4 @@
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Audio/SoundscapeToSoundEventConverter.h"
 #include "Domain/Audio/DspPresetRegistry.h"
 #include "Domain/Audio/SoundLevelMapper.h"
@@ -73,13 +74,15 @@ void populateCommonChildFields(
 } // namespace
 
 QString SoundscapeToSoundEventConverter::formatVsndPath(const QString& rawWavePath) {
-    QString p = Core::Path::PathUtils::normalize(rawWavePath.trimmed());
-
-    while (p.startsWith(QLatin1Char('/'))) {
-        p.remove(0, 1);
-    }
-    while (p.startsWith(QStringLiteral("./"))) {
-        p.remove(0, 2);
+    QString p = Domain::Asset::AssetPath::normalizeRelativePath(rawWavePath, false);
+    if (p.isEmpty()) {
+        p = Core::Path::PathUtils::normalize(rawWavePath.trimmed());
+        while (p.startsWith(QLatin1Char('/'))) {
+            p.remove(0, 1);
+        }
+        while (p.startsWith(QStringLiteral("./"))) {
+            p.remove(0, 2);
+        }
     }
 
     if (p.startsWith(QStringLiteral("sound/"), Qt::CaseInsensitive)) {
@@ -88,24 +91,19 @@ QString SoundscapeToSoundEventConverter::formatVsndPath(const QString& rawWavePa
         p.prepend(QStringLiteral("sounds/"));
     }
 
-    int dotIndex = p.lastIndexOf(QLatin1Char('.'));
-    if (dotIndex != -1) {
-        p = p.left(dotIndex) + QStringLiteral(".vsnd");
-    } else {
-        p += QStringLiteral(".vsnd");
-    }
-
-    return p;
+    return Domain::Asset::AssetPath::replaceExtension(p, u".vsnd");
 }
 
 QString SoundscapeToSoundEventConverter::formatRawAssetPath(const QString& rawWavePath) {
-    QString p = Core::Path::PathUtils::normalize(rawWavePath.trimmed());
-
-    while (p.startsWith(QLatin1Char('/'))) {
-        p.remove(0, 1);
-    }
-    while (p.startsWith(QStringLiteral("./"))) {
-        p.remove(0, 2);
+    QString p = Domain::Asset::AssetPath::normalizeRelativePath(rawWavePath, false);
+    if (p.isEmpty()) {
+        p = Core::Path::PathUtils::normalize(rawWavePath.trimmed());
+        while (p.startsWith(QLatin1Char('/'))) {
+            p.remove(0, 1);
+        }
+        while (p.startsWith(QStringLiteral("./"))) {
+            p.remove(0, 2);
+        }
     }
 
     if (!p.startsWith(QStringLiteral("sound/"), Qt::CaseInsensitive)) {

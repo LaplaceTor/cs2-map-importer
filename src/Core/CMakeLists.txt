@@ -1,5 +1,6 @@
 qt_add_library(cs2importer_core STATIC
     Async/CancellationToken.h
+    Binary/BinaryReader.h
     Result/Result.h
     Error/ErrorCode.h
     Error/Error.h
@@ -26,6 +27,9 @@ qt_add_library(cs2importer_core STATIC
     KeyValues/KeyValuesWriter.cpp
     KeyValues/KeyValuesDocument.h
     KeyValues/KeyValuesDocument.cpp
+    KeyValues/Kv3Document.h
+    KeyValues/Kv3Writer.h
+    KeyValues/Kv3Writer.cpp
     Logging/LogLevel.h
     Logging/LogSource.h
     Logging/LogEntry.h

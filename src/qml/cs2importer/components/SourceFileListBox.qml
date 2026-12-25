@@ -7,6 +7,7 @@ GroupBox {
 
     property string titleText: qsTr("FILES")
     property var files: []
+    property var bspSourceMap: ({})
     property var allowedExtensions: []
     property bool allowFolders: false
     property bool allowMapImport: false
@@ -59,17 +60,83 @@ GroupBox {
         return 0
     }
 
+    function addMapEntries(entries, extraPackArchives) {
+        if (!entries || entries.length === 0) {
+            return
+        }
+        root.addFiles(entries)
+        if (extraPackArchives && extraPackArchives.length > 0) {
+            let nextMap = Object.assign({}, root.bspSourceMap)
+            for (let i = 0; i < extraPackArchives.length; ++i) {
+                let bspPath = extraPackArchives[i]
+                if (!bspPath) continue
+                let existing = nextMap[bspPath] ? nextMap[bspPath].slice() : []
+                let seen = {}
+                for (let j = 0; j < existing.length; ++j) {
+                    seen[existing[j]] = true
+                }
+                for (let k = 0; k < entries.length; ++k) {
+                    let key = entries[k].toLowerCase()
+                    if (!seen[key]) {
+                        seen[key] = true
+                        existing.push(key)
+                    }
+                }
+                nextMap[bspPath] = existing
+            }
+            root.bspSourceMap = nextMap
+        }
+        root.pruneBspSources()
+    }
+
+    function pruneBspSources() {
+        let activeKeys = {}
+        for (let i = 0; i < root.files.length; ++i) {
+            activeKeys[root.files[i].toLowerCase()] = true
+        }
+        let nextMap = {}
+        let changed = false
+        let bspPaths = Object.keys(root.bspSourceMap)
+        for (let i = 0; i < bspPaths.length; ++i) {
+            let bspPath = bspPaths[i]
+            let tracked = root.bspSourceMap[bspPath] || []
+            let remaining = []
+            for (let j = 0; j < tracked.length; ++j) {
+                if (activeKeys[tracked[j]]) {
+                    remaining.push(tracked[j])
+                }
+            }
+            if (remaining.length > 0) {
+                nextMap[bspPath] = remaining
+                if (remaining.length !== tracked.length) {
+                    changed = true
+                }
+            } else {
+                changed = true
+            }
+        }
+        if (changed) {
+            root.bspSourceMap = nextMap
+        }
+    }
+
+    function activeExtraPackArchives() {
+        return Object.keys(root.bspSourceMap)
+    }
+
     function removeFileAt(index) {
         if (index >= 0 && index < root.files.length) {
             let current = root.files.slice()
             current.splice(index, 1)
             root.files = current
+            root.pruneBspSources()
             root.fileRemoved(index)
         }
     }
 
     function clearAll() {
         root.files = []
+        root.bspSourceMap = ({})
         root.clearRequested()
     }
 
@@ -197,20 +264,22 @@ GroupBox {
 
                 onDropped: function(drop) {
                     if (!drop.hasUrls) return
-                    let rawPaths = []
+                    let urlStrings = []
                     for (let i = 0; i < drop.urls.length; ++i) {
-                        let u = drop.urls[i].toString()
-                        let p = ""
-                        if (u.indexOf("file:///") === 0) {
-                            p = u.substring(8)
-                        } else if (u.indexOf("file://") === 0) {
-                            p = u.substring(7)
-                        } else {
-                            p = u
-                        }
-                        p = decodeURIComponent(p).replace(/\//g, "\\")
-                        if (p) {
-                            rawPaths.push(p)
+                        urlStrings.push(drop.urls[i].toString())
+                    }
+                    let rawPaths = []
+                    if (root.pathExpander && root.pathExpander.toNativePaths) {
+                        rawPaths = root.pathExpander.toNativePaths(urlStrings)
+                    } else {
+                        for (let i = 0; i < urlStrings.length; ++i) {
+                            let u = urlStrings[i]
+                            let p = u.indexOf("file:///") === 0 ? u.substring(8)
+                                  : (u.indexOf("file://") === 0 ? u.substring(7) : u)
+                            p = decodeURIComponent(p).replace(/\//g, "\\")
+                            if (p) {
+                                rawPaths.push(p)
+                            }
                         }
                     }
 

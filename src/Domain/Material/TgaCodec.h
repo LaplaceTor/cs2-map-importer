@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QString>
+#include <cstddef>
+#include <vector>
 
 #include "Core/Error/ErrorCode.h"
 #include "Core/Path/FilesystemPath.h"
@@ -25,6 +27,11 @@ public:
      *        grayscale sources). Bottom-up sources are flipped to top-down.
      */
     static Core::Result<QImage> read(const Core::Path::FilesystemPath& path);
+
+    /**
+     * @brief Encodes a QImage as an uncompressed 32-bit BGRA top-down TGA byte buffer.
+     */
+    static std::vector<std::byte> encodeRgba32(const QImage& image);
 
     static bool isTgaExtension(const QString& lowerCaseExtension);
 };

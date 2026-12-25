@@ -10,12 +10,15 @@
 
 #include "Application/Async/AsyncTaskRunner.h"
 #include "Application/Common/ImportPrerequisiteService.h"
+#include "Application/Common/Internal/ImportServiceHelpers.h"
 #include "Application/Environment/GameEnvironmentService.h"
 #include "Application/Package/VpkIndexService.h"
 #include "Core/Error/ErrorCode.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/Logging/TaskLoggingContext.h"
+#include "Core/Path/PathUtils.h"
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Game/GameInstallationResolver.h"
 #include "Domain/Map/MapAssetScanner.h"
 #include "Domain/Material/VmtParser.h"
@@ -27,37 +30,11 @@ namespace Application::Material {
 
 namespace {
 
-QStringList cleanRelativeList(const QStringList& rawItems)
-{
-    QStringList cleaned;
-    cleaned.reserve(rawItems.size());
-    for (const QString& item : rawItems) {
-        const QString trimmed = item.trimmed();
-        if (!trimmed.isEmpty()) {
-            cleaned.append(trimmed);
-        }
-    }
-    return cleaned;
-}
-
-QStringList cleanLocalPathList(const QStringList& rawItems)
-{
-    QStringList cleaned;
-    QSet<QString> seen;
-    cleaned.reserve(rawItems.size());
-    for (const QString& item : rawItems) {
-        const QString path = Environment::GameEnvironmentService::cleanPath(item);
-        if (path.isEmpty()) {
-            continue;
-        }
-        const QString key = path.toLower();
-        if (!seen.contains(key)) {
-            seen.insert(key);
-            cleaned.append(path);
-        }
-    }
-    return cleaned;
-}
+using Common::Internal::cleanLocalPathList;
+using Common::Internal::cleanRelativeList;
+using Common::Internal::collectMapsSearchDirs;
+using Common::Internal::resolveSearchTargets;
+using Common::Internal::runMapBatchScan;
 
 MaterialConvertRequest sanitizeRequest(const MaterialConvertRequest& request)
 {
@@ -75,16 +52,9 @@ MaterialConvertRequest sanitizeRequest(const MaterialConvertRequest& request)
     return cleaned;
 }
 
-QString normalizeSearchRoot(QString root)
+QString normalizeSearchRoot(const QString& root)
 {
-    root.replace(u'\\', u'/');
-    while (root.size() > 3 && root.endsWith(u'/')) {
-        root.chop(1);
-    }
-    if (root.size() == 2 && root.at(0).isLetter() && root.at(1) == u':') {
-        root.append(u'/');
-    }
-    return root;
+    return Core::Path::PathUtils::normalizeSearchRoot(root);
 }
 
 bool isSkyboxVmatPath(const QString& absPath)
@@ -130,24 +100,8 @@ bool isEligibleLegacyVmatFile(const QString& absPath)
 
 QString normalizeMaterialStem(const QString& relPath)
 {
-    QString norm = relPath.trimmed();
-    norm.replace(u'\\', u'/');
-    while (norm.startsWith(u'/')) {
-        norm.remove(0, 1);
-    }
-    norm = norm.toLower();
-    if (norm.isEmpty()) {
-        return {};
-    }
-    if (!norm.startsWith(QStringLiteral("materials/"))) {
-        norm.prepend(QStringLiteral("materials/"));
-    }
-    if (norm.endsWith(QStringLiteral(".vmt"))) {
-        norm.chop(4);
-    } else if (norm.endsWith(QStringLiteral(".vmat"))) {
-        norm.chop(5);
-    }
-    return norm;
+    const QString stripped = Domain::Asset::AssetPath::replaceExtension(relPath, {});
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(stripped, u"materials/", {});
 }
 
 bool requestRequiresSource1(const MaterialConvertRequest& request)
@@ -159,30 +113,21 @@ bool requestRequiresSource1(const MaterialConvertRequest& request)
         return true;
     }
 
+    const QStringList discovered = Core::FileSystem::FileSystem::collectFilesByExtension(
+        request.sourceMaterialPaths, {QStringLiteral(".vmt"), QStringLiteral(".vmat")});
     bool sawAnyVmat = false;
+    for (const QString& f : discovered) {
+        if (f.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
+            return true;
+        }
+        if (f.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
+            sawAnyVmat = true;
+        }
+    }
     for (const QString& rawPath : request.sourceMaterialPaths) {
         const QFileInfo fi(rawPath);
-        if (!fi.exists()) {
-            continue;
-        }
-        if (fi.isFile()) {
-            const QString lower = fi.fileName().toLower();
-            if (lower.endsWith(QStringLiteral(".vmat"))) {
-                sawAnyVmat = true;
-            } else {
-                return true;
-            }
-        } else if (fi.isDir()) {
-            QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
-            while (it.hasNext()) {
-                const QString f = it.next();
-                if (f.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
-                    return true;
-                }
-                if (f.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
-                    sawAnyVmat = true;
-                }
-            }
+        if (fi.exists() && fi.isFile() && !fi.fileName().endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
+            return true;
         }
     }
 
@@ -222,28 +167,17 @@ void resolveLocalMaterialInputs(
             context.warning(MaterialConvertService::tr("Source material path does not exist: %1").arg(rawPath));
             continue;
         }
-        if (fi.isDir()) {
-            QStringList dirMatches;
-            QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
-            while (it.hasNext()) {
-                const QString f = it.next();
-                if (f.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)
-                    || f.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
-                    dirMatches.append(f);
-                }
-            }
-            dirMatches.sort(Qt::CaseInsensitive);
-            for (const QString& f : dirMatches) {
-                pushFile(f);
-            }
-        } else if (fi.isFile()) {
-            if (!fi.fileName().endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)
-                && !fi.fileName().endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
-                context.warning(MaterialConvertService::tr("Ignoring unsupported source file: %1").arg(rawPath));
-                continue;
-            }
-            pushFile(fi.absoluteFilePath());
+        if (fi.isFile()
+            && !fi.fileName().endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)
+            && !fi.fileName().endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
+            context.warning(MaterialConvertService::tr("Ignoring unsupported source file: %1").arg(rawPath));
+            continue;
         }
+    }
+    const QStringList collected = Core::FileSystem::FileSystem::collectFilesByExtension(
+        sourceMaterialPaths, {QStringLiteral(".vmt"), QStringLiteral(".vmat")}, context.token());
+    for (const QString& f : collected) {
+        pushFile(f);
     }
 
     QSet<QString> knownS1DirRoots;
@@ -464,25 +398,6 @@ void resolveLocalMaterialInputs(
     }
 }
 
-std::vector<Domain::Game::SearchTarget> resolveSearchTargets(const Common::ValidatedBaseImport& base)
-{
-    const Core::Path::FilesystemPath gameInfoDir(base.s1GameInfoDir);
-    auto inspectResult = Domain::Game::GameInstallationResolver::inspectGameInfo(gameInfoDir);
-    if (inspectResult.isSuccess() && !inspectResult.value().gameInfo.searchTargets().empty()) {
-        return inspectResult.value().gameInfo.searchTargets();
-    }
-
-    std::vector<Domain::Game::SearchTarget> fallbackTargets;
-    if (gameInfoDir.isValid()) {
-        fallbackTargets.push_back(Domain::Game::SearchTarget::makeDirectory(gameInfoDir));
-    }
-    const Core::Path::FilesystemPath source1Dir(base.source1GameDir);
-    if (source1Dir.isValid() && source1Dir.toString().compare(gameInfoDir.toString(), Qt::CaseInsensitive) != 0) {
-        fallbackTargets.push_back(Domain::Game::SearchTarget::makeDirectory(source1Dir));
-    }
-    return fallbackTargets;
-}
-
 MaterialConvertResultDTO toApplicationResult(const Workflow::Material::MaterialConvertResult& wfResult)
 {
     MaterialConvertResultDTO dto;
@@ -515,30 +430,17 @@ Core::Result<MaterialConvertResultDTO> executeConversionInternal(
     const bool requireSource1 = requestRequiresSource1(request);
     auto prereqResult = prereqService->prepare(request, context, requireSource1);
     if (!prereqResult.isSuccess()) {
-        if (prereqResult.isCancelled()) {
-            return Core::Result<MaterialConvertResultDTO>::cancelled(prereqResult.message());
-        }
-        if (prereqResult.isSkipped()) {
-            return Core::Result<MaterialConvertResultDTO>::skipped(prereqResult.message());
-        }
-        return Core::Result<MaterialConvertResultDTO>::failure(prereqResult.error(), prereqResult.message());
+        return prereqResult.propagateNonSuccess<MaterialConvertResultDTO>();
     }
 
     const auto& base = prereqResult.value();
     const Core::Path::FilesystemPath cs2BasePath(base.cs2BaseDir);
-    const Core::Path::FilesystemPath addonsRoot = cs2BasePath / QStringLiteral("content/csgo_addons");
-    const auto resolvedContentDir = addonsRoot.resolveBelow(base.addonName);
-    if (!resolvedContentDir.has_value()) {
-        return Core::Result<MaterialConvertResultDTO>::failure(
-            Core::Error::ErrorCode::InvalidPath,
-            MaterialConvertService::tr("Invalid target addon name: %1").arg(base.addonName));
-    }
 
     Workflow::Material::MaterialConvertOptions options;
     if (!base.source1GameDir.isEmpty()) {
         options.searchTargets = resolveSearchTargets(base);
     }
-    options.destContentDir = *resolvedContentDir;
+    options.destContentDir = base.destContentDir;
     options.cs2BaseDir = cs2BasePath;
     options.vpkIndex = base.vpkIndex;
     options.cs2Index = base.cs2Index;
@@ -582,32 +484,13 @@ Core::Result<MaterialConvertResultDTO> executeConversionInternal(
 
     Workflow::Material::MaterialConvertWorkflow workflow;
     auto wfResult = workflow.execute(options, context);
-
     if (wfResult.isCancelled()) {
         context.info(MaterialConvertService::tr("Material conversion workflow was cancelled"));
-        return Core::Result<MaterialConvertResultDTO>::cancelled(wfResult.message());
-    }
-
-    if (wfResult.isSkipped()) {
+    } else if (wfResult.isSkipped()) {
         context.info(MaterialConvertService::tr("Material conversion workflow was skipped: %1")
                          .arg(wfResult.message()));
-        return Core::Result<MaterialConvertResultDTO>::skipped(wfResult.message());
     }
-
-    if (wfResult.isSuccess()) {
-        return Core::Result<MaterialConvertResultDTO>::success(
-            toApplicationResult(wfResult.value()),
-            wfResult.message());
-    }
-
-    if (wfResult.hasValue()) {
-        return Core::Result<MaterialConvertResultDTO>::failure(
-            wfResult.error(),
-            wfResult.message(),
-            toApplicationResult(wfResult.value()));
-    }
-
-    return Core::Result<MaterialConvertResultDTO>::failure(wfResult.error(), wfResult.message());
+    return wfResult.map(toApplicationResult);
 }
 
 } // namespace
@@ -639,552 +522,226 @@ Async::TaskHandle MaterialConvertService::convertMaterialsAsync(
     const MaterialConvertRequest& request,
     ConvertCallback callback)
 {
-    // 1. Safe shared ownership check BEFORE modifying any state:
-    auto self = weak_from_this().lock();
-    if (!self) {
-        if (callback) {
-            callback(Core::Result<MaterialConvertResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations")));
-        }
-        return Async::TaskHandle{};
-    }
+    return m_convertSlot.launch<MaterialConvertResultDTO>(
+        this,
+        tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations"),
+        tr("Another material conversion operation is already in progress"),
+        tr("Failed to start async material conversion task"),
+        [](MaterialConvertService& svc, bool busy) { emit svc.isConvertingChanged(busy); },
+        [request](const std::shared_ptr<MaterialConvertService>& self, auto completionCallback) {
+            const MaterialConvertRequest cleanedRequest = sanitizeRequest(request);
+            const bool runSkyboxes = !cleanedRequest.regularMaterialsOnly || cleanedRequest.allowExplicitSkyboxes;
+            const int totalItems = cleanedRequest.sourceMaterialPaths.size()
+                + cleanedRequest.materialRelativePaths.size()
+                + (cleanedRequest.regularMaterialsOnly ? 0 : cleanedRequest.explicitSpriteVmtPaths.size())
+                + (runSkyboxes ? cleanedRequest.skyboxNames.size() : 0);
 
-    // 2. Reject overlapping conversions atomically:
-    bool expected = false;
-    if (!m_isConverting.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-        if (callback) {
-            callback(Core::Result<MaterialConvertResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("Another material conversion operation is already in progress")));
-        }
-        return Async::TaskHandle{};
-    }
-
-    QMetaObject::invokeMethod(
-        self.get(),
-        [self]() { emit self->isConvertingChanged(true); },
-        Qt::QueuedConnection);
-
-    // RAII scope guard rolls back state and notifies on QObject thread if dispatch throws.
-    auto launchGuard = qScopeGuard([self]() {
-        if (self->m_isConverting.exchange(false, std::memory_order_acq_rel)) {
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                self->m_activeTaskHandle = Async::TaskHandle{};
+            QString logBaseName = QStringLiteral("materials_batch");
+            QString taskName;
+            if (totalItems == 1) {
+                QString singleItem;
+                if (!cleanedRequest.sourceMaterialPaths.isEmpty()) {
+                    singleItem = cleanedRequest.sourceMaterialPaths.first();
+                } else if (!cleanedRequest.materialRelativePaths.isEmpty()) {
+                    singleItem = cleanedRequest.materialRelativePaths.first();
+                } else if (!cleanedRequest.explicitSpriteVmtPaths.isEmpty()) {
+                    singleItem = cleanedRequest.explicitSpriteVmtPaths.first();
+                } else if (!cleanedRequest.skyboxNames.isEmpty()) {
+                    singleItem = cleanedRequest.skyboxNames.first();
+                }
+                const QFileInfo fi(singleItem);
+                const QString displayName = fi.fileName().isEmpty() ? singleItem : fi.fileName();
+                if (!fi.completeBaseName().isEmpty()) {
+                    logBaseName = fi.completeBaseName();
+                }
+                taskName = tr("Convert Material: %1").arg(displayName);
+            } else {
+                taskName = tr("Convert Materials (%1 items)").arg(totalItems);
             }
-            QMetaObject::invokeMethod(
-                self.get(),
-                [self]() { emit self->isConvertingChanged(false); },
-                Qt::QueuedConnection);
-        }
-    });
 
-    try {
-        const MaterialConvertRequest cleanedRequest = sanitizeRequest(request);
-        const bool runSkyboxes = !cleanedRequest.regularMaterialsOnly || cleanedRequest.allowExplicitSkyboxes;
-        const int totalItems = cleanedRequest.sourceMaterialPaths.size()
-            + cleanedRequest.materialRelativePaths.size()
-            + (cleanedRequest.regularMaterialsOnly ? 0 : cleanedRequest.explicitSpriteVmtPaths.size())
-            + (runSkyboxes ? cleanedRequest.skyboxNames.size() : 0);
-
-        QString logBaseName = QStringLiteral("materials_batch");
-        QString taskName;
-        if (totalItems == 1) {
-            QString singleItem;
-            if (!cleanedRequest.sourceMaterialPaths.isEmpty()) {
-                singleItem = cleanedRequest.sourceMaterialPaths.first();
-            } else if (!cleanedRequest.materialRelativePaths.isEmpty()) {
-                singleItem = cleanedRequest.materialRelativePaths.first();
-            } else if (!cleanedRequest.explicitSpriteVmtPaths.isEmpty()) {
-                singleItem = cleanedRequest.explicitSpriteVmtPaths.first();
-            } else if (!cleanedRequest.skyboxNames.isEmpty()) {
-                singleItem = cleanedRequest.skyboxNames.first();
-            }
-            const QFileInfo fi(singleItem);
-            const QString displayName = fi.fileName().isEmpty() ? singleItem : fi.fileName();
-            if (!fi.completeBaseName().isEmpty()) {
-                logBaseName = fi.completeBaseName();
-            }
-            taskName = tr("Convert Material: %1").arg(displayName);
-        } else {
-            taskName = tr("Convert Materials (%1 items)").arg(totalItems);
-        }
-
-        auto worker = [self, cleanedRequest](
-                          std::shared_ptr<Core::Logging::TaskLoggingContext> taskCtx,
-                          Core::Async::CancellationToken token) -> Core::Result<MaterialConvertResultDTO> {
-            Workflow::Common::ImportContext ctx(taskCtx.get(), std::move(token));
-            std::shared_ptr<Common::ImportPrerequisiteService> prereq;
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                prereq = self->m_prerequisiteService;
-            }
-            return executeConversionInternal(prereq, cleanedRequest, ctx);
-        };
-
-        auto completionCallback = [self, cb = callback](
-                                      const Core::Result<MaterialConvertResultDTO>& result) {
-            if (self->m_isConverting.exchange(false, std::memory_order_acq_rel)) {
+            auto worker = [self, cleanedRequest](
+                              std::shared_ptr<Core::Logging::TaskLoggingContext> taskCtx,
+                              Core::Async::CancellationToken token) -> Core::Result<MaterialConvertResultDTO> {
+                Workflow::Common::ImportContext ctx(taskCtx.get(), std::move(token));
+                std::shared_ptr<Common::ImportPrerequisiteService> prereq;
                 {
                     std::lock_guard<std::mutex> lock(self->m_mutex);
-                    self->m_activeTaskHandle = Async::TaskHandle{};
+                    prereq = self->m_prerequisiteService;
                 }
-                QMetaObject::invokeMethod(
-                    self.get(),
-                    [self]() { emit self->isConvertingChanged(false); },
-                    Qt::QueuedConnection);
-            }
-            if (cb) {
-                cb(result);
-            }
-        };
+                return executeConversionInternal(prereq, cleanedRequest, ctx);
+            };
 
-        Async::TaskHandle handle = Async::AsyncTaskRunner::runWorkflowTask<MaterialConvertResultDTO>(
-            taskName,
-            logBaseName,
-            self.get(),
-            std::move(worker),
-            std::move(completionCallback),
-            QThreadPool::globalInstance());
-
-        // AsyncTaskRunner now guarantees completionCallback invocation, so dismiss launchGuard.
-        launchGuard.dismiss();
-
-        if (handle.isValid()) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_isConverting.load(std::memory_order_acquire)) {
-                m_activeTaskHandle = handle;
-            }
-        }
-
-        return handle;
-    } catch (const std::exception& ex) {
-        if (callback) {
-            callback(Core::Result<MaterialConvertResultDTO>::failure(
-                Core::Error::ErrorCode::OperationFailed,
-                tr("Failed to start async material conversion task: %1").arg(QString::fromUtf8(ex.what()))));
-        }
-        return Async::TaskHandle{};
-    } catch (...) {
-        if (callback) {
-            callback(Core::Result<MaterialConvertResultDTO>::failure(
-                Core::Error::ErrorCode::Unknown,
-                tr("Failed to start async material conversion task due to an unknown exception")));
-        }
-        return Async::TaskHandle{};
-    }
+            return Async::AsyncTaskRunner::runWorkflowTask<MaterialConvertResultDTO>(
+                taskName,
+                logBaseName,
+                self.get(),
+                std::move(worker),
+                std::move(completionCallback),
+                QThreadPool::globalInstance());
+        },
+        std::move(callback));
 }
 
 void MaterialConvertService::cancelCurrentConversion()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_activeTaskHandle.isValid()) {
-        m_activeTaskHandle.cancel();
-    }
+    m_convertSlot.cancel();
 }
 
 void MaterialConvertService::cancelCurrentMapScan()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_activeScanHandle.isValid()) {
-        m_activeScanHandle.cancel();
-    }
+    m_mapScanSlot.cancel();
 }
 
 void MaterialConvertService::cancelCurrentSourceScan()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_activeSourceScanHandle.isValid()) {
-        m_activeSourceScanHandle.cancel();
-    }
+    m_sourceScanSlot.cancel();
 }
 
 bool MaterialConvertService::isConverting() const noexcept
 {
-    return m_isConverting.load(std::memory_order_acquire);
+    return m_convertSlot.isActive();
 }
 
 bool MaterialConvertService::isScanningMap() const noexcept
 {
-    return m_isScanningMap.load(std::memory_order_acquire);
+    return m_mapScanSlot.isActive();
 }
 
 bool MaterialConvertService::isScanningSources() const noexcept
 {
-    return m_isScanningSources.load(std::memory_order_acquire);
+    return m_sourceScanSlot.isActive();
 }
 
 Async::TaskHandle MaterialConvertService::scanMapMaterialsAsync(
     const MapMaterialScanRequest& request,
     MapScanCallback callback)
 {
-    auto self = weak_from_this().lock();
-    if (!self) {
-        if (callback) {
-            callback(Core::Result<MapMaterialScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations")));
-        }
-        return Async::TaskHandle{};
-    }
+    return m_mapScanSlot.launch<MapMaterialScanResultDTO>(
+        this,
+        tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations"),
+        tr("Another map material scan is already in progress"),
+        tr("Failed to start map material scan"),
+        [](MaterialConvertService& svc, bool busy) { emit svc.isScanningMapChanged(busy); },
+        [request](const std::shared_ptr<MaterialConvertService>& self, auto completionCallback) {
+            MapMaterialScanRequest cleaned;
+            cleaned.mapPaths = cleanLocalPathList(request.mapPaths);
+            cleaned.source1GameDir = Environment::GameEnvironmentService::cleanPath(request.source1GameDir);
+            cleaned.s1GameInfoDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
 
-    bool expected = false;
-    if (!m_isScanningMap.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-        if (callback) {
-            callback(Core::Result<MapMaterialScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("Another map material scan is already in progress")));
-        }
-        return Async::TaskHandle{};
-    }
+            auto worker = [cleaned](
+                              const Async::SystemTaskLog& sysLog,
+                              Core::Async::CancellationToken token) -> Core::Result<MapMaterialScanResultDTO> {
+                Domain::Map::MapMaterialScanOptions scanOpts;
+                scanOpts.token = token;
+                scanOpts.instanceSearchDirs = collectMapsSearchDirs(cleaned.s1GameInfoDir, cleaned.source1GameDir);
 
-    QMetaObject::invokeMethod(
-        self.get(),
-        [self]() { emit self->isScanningMapChanged(true); },
-        Qt::QueuedConnection);
-
-    auto launchGuard = qScopeGuard([self]() {
-        if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                self->m_activeScanHandle = Async::TaskHandle{};
-            }
-            QMetaObject::invokeMethod(
-                self.get(),
-                [self]() { emit self->isScanningMapChanged(false); },
-                Qt::QueuedConnection);
-        }
-    });
-
-    try {
-        MapMaterialScanRequest cleaned;
-        cleaned.mapPaths = cleanLocalPathList(request.mapPaths);
-        cleaned.source1GameDir = Environment::GameEnvironmentService::cleanPath(request.source1GameDir);
-        cleaned.s1GameInfoDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
-
-        auto worker = [cleaned](
-                          const Async::SystemTaskLog& sysLog,
-                          Core::Async::CancellationToken token) -> Core::Result<MapMaterialScanResultDTO> {
-            if (cleaned.mapPaths.isEmpty()) {
-                return Core::Result<MapMaterialScanResultDTO>::failure(
-                    Core::Error::ErrorCode::InvalidArgument,
-                    tr("No map files were specified"));
-            }
-
-            Domain::Map::MapMaterialScanOptions scanOpts;
-            scanOpts.token = token;
-
-            QSet<QString> seenInstanceDirs;
-            auto appendMapsDir = [&](const QString& baseDir) {
-                if (baseDir.isEmpty()) {
-                    return;
+                QSet<QString> seenMaterials;
+                QSet<QString> seenSkyboxes;
+                auto res = runMapBatchScan<MapMaterialScanResultDTO>(
+                    cleaned.mapPaths,
+                    tr("No map files were specified"),
+                    tr("Map material scan was cancelled"),
+                    tr("Failed to scan selected map files"),
+                    sysLog,
+                    token,
+                    [&](const Core::Path::FilesystemPath& mapPath) {
+                        return Domain::Map::MapAssetScanner::scanMaterials(mapPath, scanOpts);
+                    },
+                    [&](const Domain::Map::MapMaterialScanResult& single, MapMaterialScanResultDTO& dto) {
+                        for (const QString& mat : single.materialRelativePaths) {
+                            if (!seenMaterials.contains(mat)) {
+                                seenMaterials.insert(mat);
+                                dto.materialRelativePaths.append(mat);
+                            }
+                        }
+                        for (const QString& sky : single.skyboxNames) {
+                            if (!seenSkyboxes.contains(sky)) {
+                                seenSkyboxes.insert(sky);
+                                dto.skyboxNames.append(sky);
+                            }
+                        }
+                    });
+                if (res.isSuccess()) {
+                    const auto& dto = res.value();
+                    sysLog.info(QStringLiteral("Scanned %1 map(s): %2 material(s), %3 skybox(es), %4 BSP pack(s)")
+                        .arg(dto.scannedMapCount)
+                        .arg(dto.materialRelativePaths.size())
+                        .arg(dto.skyboxNames.size())
+                        .arg(dto.extraPackArchives.size()));
                 }
-                const Core::Path::FilesystemPath mapsDir =
-                    Core::Path::FilesystemPath(baseDir) / QStringLiteral("maps");
-                if (mapsDir.exists() && mapsDir.isDirectory()) {
-                    const QString key = normalizeSearchRoot(mapsDir.toString()).toLower();
-                    if (!seenInstanceDirs.contains(key)) {
-                        seenInstanceDirs.insert(key);
-                        scanOpts.instanceSearchDirs.push_back(mapsDir);
-                    }
-                }
+                return res;
             };
-            appendMapsDir(cleaned.s1GameInfoDir);
-            appendMapsDir(cleaned.source1GameDir);
 
-            MapMaterialScanResultDTO dto;
-            QSet<QString> seenMaterials;
-            QSet<QString> seenSkyboxes;
-            QSet<QString> seenPacks;
-            QString firstErrorMsg;
-            Core::Error::Error firstError;
-
-            for (const QString& mapPath : cleaned.mapPaths) {
-                if (token.isCancelled()) {
-                    return Core::Result<MapMaterialScanResultDTO>::cancelled(
-                        tr("Map material scan was cancelled"));
-                }
-
-                auto scanRes = Domain::Map::MapAssetScanner::scanMaterials(
-                    Core::Path::FilesystemPath(mapPath),
-                    scanOpts);
-                if (scanRes.isCancelled()) {
-                    return Core::Result<MapMaterialScanResultDTO>::cancelled(scanRes.message());
-                }
-                if (scanRes.isFailure()) {
-                    const QString warn = tr("Failed to scan map '%1': %2").arg(mapPath, scanRes.message());
-                    sysLog.warning(warn);
-                    dto.warnings.append(warn);
-                    if (firstErrorMsg.isEmpty()) {
-                        firstErrorMsg = scanRes.message();
-                        firstError = scanRes.error();
-                    }
-                    continue;
-                }
-
-                const auto& single = scanRes.value();
-                dto.scannedMapCount += 1;
-                for (const QString& mat : single.materialRelativePaths) {
-                    if (!seenMaterials.contains(mat)) {
-                        seenMaterials.insert(mat);
-                        dto.materialRelativePaths.append(mat);
-                    }
-                }
-                for (const QString& sky : single.skyboxNames) {
-                    if (!seenSkyboxes.contains(sky)) {
-                        seenSkyboxes.insert(sky);
-                        dto.skyboxNames.append(sky);
-                    }
-                }
-                for (const QString& w : single.warnings) {
-                    dto.warnings.append(w);
-                    sysLog.warning(w);
-                }
-                if (single.isBsp) {
-                    const QString packKey = mapPath.toLower();
-                    if (!seenPacks.contains(packKey)) {
-                        seenPacks.insert(packKey);
-                        dto.extraPackArchives.append(mapPath);
-                    }
-                }
-            }
-
-            if (dto.scannedMapCount == 0) {
-                return Core::Result<MapMaterialScanResultDTO>::failure(
-                    firstError.isSuccess() ? Core::Error::Error(Core::Error::ErrorCode::OperationFailed, firstErrorMsg) : firstError,
-                    firstErrorMsg.isEmpty() ? tr("Failed to scan selected map files") : firstErrorMsg);
-            }
-
-            sysLog.info(QStringLiteral("Scanned %1 map(s): %2 material(s), %3 skybox(es), %4 BSP pack(s)")
-                .arg(dto.scannedMapCount)
-                .arg(dto.materialRelativePaths.size())
-                .arg(dto.skyboxNames.size())
-                .arg(dto.extraPackArchives.size()));
-
-            return Core::Result<MapMaterialScanResultDTO>::success(std::move(dto));
-        };
-
-        auto completionCallback = [self, cb = std::move(callback)](
-                                      const Core::Result<MapMaterialScanResultDTO>& result) {
-            if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
-                {
-                    std::lock_guard<std::mutex> lock(self->m_mutex);
-                    self->m_activeScanHandle = Async::TaskHandle{};
-                }
-                QMetaObject::invokeMethod(
-                    self.get(),
-                    [self]() { emit self->isScanningMapChanged(false); },
-                    Qt::QueuedConnection);
-            }
-            if (cb) {
-                cb(result);
-            }
-        };
-
-        Async::TaskHandle handle = Async::AsyncTaskRunner::runSystemTask<MapMaterialScanResultDTO>(
-            QStringLiteral("Scan Map Materials"),
-            self.get(),
-            std::move(worker),
-            std::move(completionCallback),
-            QThreadPool::globalInstance());
-
-        launchGuard.dismiss();
-
-        if (handle.isValid()) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_isScanningMap.load(std::memory_order_acquire)) {
-                m_activeScanHandle = handle;
-            }
-        }
-        return handle;
-    } catch (const std::exception& ex) {
-        if (callback) {
-            callback(Core::Result<MapMaterialScanResultDTO>::failure(
-                Core::Error::ErrorCode::OperationFailed,
-                tr("Failed to start map material scan: %1").arg(QString::fromUtf8(ex.what()))));
-        }
-        return Async::TaskHandle{};
-    } catch (...) {
-        if (callback) {
-            callback(Core::Result<MapMaterialScanResultDTO>::failure(
-                Core::Error::ErrorCode::Unknown,
-                tr("Failed to start map material scan due to an unknown exception")));
-        }
-        return Async::TaskHandle{};
-    }
+            return Async::AsyncTaskRunner::runSystemTask<MapMaterialScanResultDTO>(
+                QStringLiteral("Scan Map Materials"),
+                self.get(),
+                std::move(worker),
+                std::move(completionCallback),
+                QThreadPool::globalInstance());
+        },
+        std::move(callback));
 }
 
 Async::TaskHandle MaterialConvertService::scanMaterialSourcesAsync(
     const MaterialSourceScanRequest& request,
     SourceScanCallback callback)
 {
-    auto self = weak_from_this().lock();
-    if (!self) {
-        if (callback) {
-            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations")));
-        }
-        return Async::TaskHandle{};
-    }
+    return m_sourceScanSlot.launch<MaterialSourceScanResultDTO>(
+        this,
+        tr("MaterialConvertService instance must be managed by std::shared_ptr to start async operations"),
+        tr("Another material source scan is already in progress"),
+        tr("Failed to start material source scan"),
+        [](MaterialConvertService& svc, bool busy) { emit svc.isScanningSourcesChanged(busy); },
+        [request](const std::shared_ptr<MaterialConvertService>& self, auto completionCallback) {
+            const QStringList cleanedPaths = cleanLocalPathList(request.rawPaths);
 
-    bool expected = false;
-    if (!m_isScanningSources.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-        if (callback) {
-            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("Another material source scan is already in progress")));
-        }
-        return Async::TaskHandle{};
-    }
-
-    QMetaObject::invokeMethod(
-        self.get(),
-        [self]() { emit self->isScanningSourcesChanged(true); },
-        Qt::QueuedConnection);
-
-    auto launchGuard = qScopeGuard([self]() {
-        if (self->m_isScanningSources.exchange(false, std::memory_order_acq_rel)) {
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                self->m_activeSourceScanHandle = Async::TaskHandle{};
-            }
-            QMetaObject::invokeMethod(
-                self.get(),
-                [self]() { emit self->isScanningSourcesChanged(false); },
-                Qt::QueuedConnection);
-        }
-    });
-
-    try {
-        const QStringList cleanedPaths = cleanLocalPathList(request.rawPaths);
-
-        auto worker = [cleanedPaths](
-                          const Async::SystemTaskLog& sysLog,
-                          Core::Async::CancellationToken token) -> Core::Result<MaterialSourceScanResultDTO> {
-            MaterialSourceScanResultDTO dto;
-            QSet<QString> seen;
-
-            auto considerFile = [&](const QString& absFilePath) -> bool {
-                if (token.isCancelled()) {
-                    return false;
-                }
-                const QString nativePath = QDir::toNativeSeparators(QDir::cleanPath(absFilePath));
-                const QString key = nativePath.toLower();
-                if (seen.contains(key)) {
-                    return true;
-                }
-
-                if (key.endsWith(QStringLiteral(".vmt"))) {
-                    seen.insert(key);
-                    dto.acceptedPaths.append(nativePath);
-                } else if (key.endsWith(QStringLiteral(".vmat"))) {
-                    seen.insert(key);
-                    if (isEligibleLegacyVmatFile(absFilePath)) {
-                        dto.acceptedPaths.append(nativePath);
-                    } else {
-                        dto.filteredVmatCount += 1;
-                    }
-                }
-                return true;
-            };
-
-            for (const QString& rawPath : cleanedPaths) {
-                if (token.isCancelled()) {
+            auto worker = [cleanedPaths](
+                              const Async::SystemTaskLog& sysLog,
+                              Core::Async::CancellationToken token) -> Core::Result<MaterialSourceScanResultDTO> {
+                bool cancelled = false;
+                const QStringList discovered = Core::FileSystem::FileSystem::collectFilesByExtension(
+                    cleanedPaths,
+                    {QStringLiteral(".vmt"), QStringLiteral(".vmat")},
+                    token,
+                    &cancelled,
+                    /*nativeSeparators=*/true);
+                if (cancelled || token.isCancelled()) {
                     return Core::Result<MaterialSourceScanResultDTO>::cancelled(
                         tr("Material source scan was cancelled"));
                 }
 
-                const QFileInfo fi(rawPath);
-                if (!fi.exists()) {
-                    continue;
-                }
-
-                if (fi.isFile()) {
-                    if (!considerFile(fi.absoluteFilePath())) {
+                MaterialSourceScanResultDTO dto;
+                for (const QString& nativePath : discovered) {
+                    if (token.isCancelled()) {
                         return Core::Result<MaterialSourceScanResultDTO>::cancelled(
                             tr("Material source scan was cancelled"));
                     }
-                } else if (fi.isDir()) {
-                    QStringList dirMatches;
-                    QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
-                    while (it.hasNext()) {
-                        if (token.isCancelled()) {
-                            return Core::Result<MaterialSourceScanResultDTO>::cancelled(
-                                tr("Material source scan was cancelled"));
-                        }
-                        const QString candidate = it.next();
-                        if (candidate.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)
-                            || candidate.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
-                            dirMatches.append(candidate);
-                        }
-                    }
-                    dirMatches.sort(Qt::CaseInsensitive);
-                    for (const QString& candidate : dirMatches) {
-                        if (!considerFile(candidate)) {
-                            return Core::Result<MaterialSourceScanResultDTO>::cancelled(
-                                tr("Material source scan was cancelled"));
+                    if (nativePath.endsWith(QStringLiteral(".vmt"), Qt::CaseInsensitive)) {
+                        dto.acceptedPaths.append(nativePath);
+                    } else if (nativePath.endsWith(QStringLiteral(".vmat"), Qt::CaseInsensitive)) {
+                        if (isEligibleLegacyVmatFile(nativePath)) {
+                            dto.acceptedPaths.append(nativePath);
+                        } else {
+                            dto.filteredVmatCount += 1;
                         }
                     }
                 }
-            }
 
-            sysLog.info(QStringLiteral("Scanned material sources: %1 accepted, %2 VMAT(s) filtered")
-                            .arg(dto.acceptedPaths.size())
-                            .arg(dto.filteredVmatCount));
+                sysLog.info(QStringLiteral("Scanned material sources: %1 accepted, %2 VMAT(s) filtered")
+                                .arg(dto.acceptedPaths.size())
+                                .arg(dto.filteredVmatCount));
 
-            return Core::Result<MaterialSourceScanResultDTO>::success(std::move(dto));
-        };
+                return Core::Result<MaterialSourceScanResultDTO>::success(std::move(dto));
+            };
 
-        auto completionCallback = [self, cb = std::move(callback)](
-                                      const Core::Result<MaterialSourceScanResultDTO>& result) {
-            if (self->m_isScanningSources.exchange(false, std::memory_order_acq_rel)) {
-                {
-                    std::lock_guard<std::mutex> lock(self->m_mutex);
-                    self->m_activeSourceScanHandle = Async::TaskHandle{};
-                }
-                QMetaObject::invokeMethod(
-                    self.get(),
-                    [self]() { emit self->isScanningSourcesChanged(false); },
-                    Qt::QueuedConnection);
-            }
-            if (cb) {
-                cb(result);
-            }
-        };
-
-        Async::TaskHandle handle = Async::AsyncTaskRunner::runSystemTask<MaterialSourceScanResultDTO>(
-            QStringLiteral("Scan Material Sources"),
-            self.get(),
-            std::move(worker),
-            std::move(completionCallback),
-            QThreadPool::globalInstance());
-
-        launchGuard.dismiss();
-
-        if (handle.isValid()) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_isScanningSources.load(std::memory_order_acquire)) {
-                m_activeSourceScanHandle = handle;
-            }
-        }
-        return handle;
-    } catch (const std::exception& ex) {
-        if (callback) {
-            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
-                Core::Error::ErrorCode::OperationFailed,
-                tr("Failed to start material source scan: %1").arg(QString::fromUtf8(ex.what()))));
-        }
-        return Async::TaskHandle{};
-    } catch (...) {
-        if (callback) {
-            callback(Core::Result<MaterialSourceScanResultDTO>::failure(
-                Core::Error::ErrorCode::Unknown,
-                tr("Failed to start material source scan due to an unknown exception")));
-        }
-        return Async::TaskHandle{};
-    }
+            return Async::AsyncTaskRunner::runSystemTask<MaterialSourceScanResultDTO>(
+                QStringLiteral("Scan Material Sources"),
+                self.get(),
+                std::move(worker),
+                std::move(completionCallback),
+                QThreadPool::globalInstance());
+        },
+        std::move(callback));
 }
 
 std::shared_ptr<Common::ImportPrerequisiteService> MaterialConvertService::prerequisiteService() const

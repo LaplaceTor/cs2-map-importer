@@ -1,59 +1,21 @@
 #include <QCoreApplication>
 #include "Domain/Audio/SoundEventKv3Writer.h"
-#include "Core/Error/ExecutionGuard.h"
-#include "Core/FileSystem/AtomicFile.h"
-#include <charconv>
-#include <string_view>
+#include "Core/KeyValues/Kv3Writer.h"
 
 namespace Domain::Audio {
 
 namespace {
 
 QString formatDouble(double v) {
-    if (v == 0.0) {
-        return QStringLiteral("0");
-    }
-
-    char buf[64];
-    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::fixed, 6);
-    if (ec == std::errc{}) {
-        std::string_view sv(buf, static_cast<std::size_t>(ptr - buf));
-        if (sv.find('.') != std::string_view::npos) {
-            while (!sv.empty() && sv.back() == '0') {
-                sv.remove_suffix(1);
-            }
-            if (!sv.empty() && sv.back() == '.') {
-                sv.remove_suffix(1);
-            }
-        }
-        if (sv == "-0") {
-            return QStringLiteral("0");
-        }
-        return QString::fromLatin1(sv.data(), static_cast<qsizetype>(sv.size()));
-    }
-
-    QString s = QString::number(v, 'f', 6);
-    if (s.contains(u'.')) {
-        qsizetype end = s.size();
-        while (end > 0 && s[end - 1] == u'0') {
-            --end;
-        }
-        if (end > 0 && s[end - 1] == u'.') {
-            --end;
-        }
-        s.truncate(end);
-    }
-    if (s == QStringLiteral("-0")) {
-        return QStringLiteral("0");
-    }
-    return s;
+    return Core::KeyValues::Kv3Writer::formatFixedFloat(v, 6, false);
 }
 
 QString formatEventKey(const QString& name) {
-    if (name.contains(' ') || name.contains('"') || name.contains('\\')) {
-        return QStringLiteral("\"%1\"").arg(name);
-    }
-    return name;
+    return Core::KeyValues::Kv3Writer::formatKey(name);
+}
+
+QString escapeStr(const QString& value) {
+    return Core::KeyValues::Kv3Writer::escapeString(value);
 }
 
 } // namespace
@@ -77,10 +39,10 @@ void SoundEventKv3Writer::writeCurve(QString& out, const QString& curveName, con
 
 void SoundEventKv3Writer::writeSoundEvent(QString& out, const SoundEvent& ev) {
     out += QStringLiteral("\t%1 = \n\t{\n").arg(formatEventKey(ev.name));
-    out += QStringLiteral("\t\ttype = \"%1\"\n").arg(ev.type);
+    out += QStringLiteral("\t\ttype = \"%1\"\n").arg(escapeStr(ev.type));
 
     if (!ev.mixgroup.isEmpty()) {
-        out += QStringLiteral("\t\tmixgroup = \"%1\"\n").arg(ev.mixgroup);
+        out += QStringLiteral("\t\tmixgroup = \"%1\"\n").arg(escapeStr(ev.mixgroup));
     }
 
     out += QStringLiteral("\t\tvolume = %1\n").arg(formatDouble(ev.volume));
@@ -136,7 +98,7 @@ void SoundEventKv3Writer::writeSoundEvent(QString& out, const SoundEvent& ev) {
     }
 
     if (!ev.dspPreset.isEmpty()) {
-        out += QStringLiteral("\t\tdsp_preset = \"%1\"\n").arg(ev.dspPreset);
+        out += QStringLiteral("\t\tdsp_preset = \"%1\"\n").arg(escapeStr(ev.dspPreset));
     }
     if (ev.overrideDspPreset) {
         out += QStringLiteral("\t\toverride_dsp_preset = true\n");
@@ -163,17 +125,17 @@ void SoundEventKv3Writer::writeSoundEvent(QString& out, const SoundEvent& ev) {
     if (!ev.childEvents.isEmpty()) {
         out += QStringLiteral("\t\tsoundevent_01 = \n\t\t[\n");
         for (const auto& child : ev.childEvents) {
-            out += QStringLiteral("\t\t\t\"%1\",\n").arg(child);
+            out += QStringLiteral("\t\t\t\"%1\",\n").arg(escapeStr(child));
         }
         out += QStringLiteral("\t\t]\n");
     }
 
     if (ev.vsndFiles.size() == 1) {
-        out += QStringLiteral("\t\tvsnd_files_track_01 = \"%1\"\n").arg(ev.vsndFiles.first());
+        out += QStringLiteral("\t\tvsnd_files_track_01 = \"%1\"\n").arg(escapeStr(ev.vsndFiles.first()));
     } else if (ev.vsndFiles.size() > 1) {
         out += QStringLiteral("\t\tvsnd_files_track_01 = \n\t\t[\n");
         for (const auto& file : ev.vsndFiles) {
-            out += QStringLiteral("\t\t\t\"%1\",\n").arg(file);
+            out += QStringLiteral("\t\t\t\"%1\",\n").arg(escapeStr(file));
         }
         out += QStringLiteral("\t\t]\n");
     }
@@ -185,7 +147,8 @@ QString SoundEventKv3Writer::writeToString(const std::vector<SoundEvent>& events
     QString out;
     out.reserve(events.size() * 512 + 256);
 
-    out += QStringLiteral("<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:generic:version{7412167c-06e9-4698-aff2-e63eb59037e7} -->\n{\n");
+    out += QLatin1String(Core::KeyValues::Kv3Writer::kGenericHeader);
+    out += QStringLiteral("\n{\n");
 
     for (const auto& ev : events) {
         writeSoundEvent(out, ev);
@@ -199,17 +162,11 @@ Core::Result<void> SoundEventKv3Writer::writeToFile(
     const Core::Path::FilesystemPath& filePath,
     const std::vector<SoundEvent>& events,
     const Core::Path::FilesystemPath& expectedBaseDir) {
-    Core::Error::ExecutionContext ctx{
-        .stage = QStringLiteral("Writing KV3 soundevents file"),
-        .targetPath = filePath.toString()
-    };
-
-    return Core::Error::ExecutionGuard::guard([&]() -> Core::Result<void> {
-        const QString content = writeToString(events);
-        const QByteArray data = content.toUtf8();
-        Core::FileSystem::AtomicFile::writeAtomic(filePath.toString(), data, expectedBaseDir);
-        return Core::Result<void>::success();
-    }, ctx, QCoreApplication::translate("SoundEventKv3Writer", "Failed to write KV3 soundevents file"));
+    return Core::KeyValues::Kv3Writer::writeTextToFile(
+        writeToString(events),
+        filePath,
+        expectedBaseDir,
+        QStringLiteral("Writing KV3 soundevents file"));
 }
 
 } // namespace Domain::Audio

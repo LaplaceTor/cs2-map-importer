@@ -22,6 +22,7 @@
 #include "Domain/Map/MapAssetScanner.h"
 #include "Domain/Model/ModelConvertConfig.h"
 #include "Domain/Model/Source1ModelParser.h"
+#include "Application/Common/Internal/ImportServiceHelpers.h"
 #include "Workflow/Common/ImportContext.h"
 #include "Workflow/Model/ModelImportOptions.h"
 #include "Workflow/Model/ModelImportWorkflow.h"
@@ -30,24 +31,10 @@ namespace Application::Model {
 
 namespace {
 
-QStringList cleanLocalPathList(const QStringList& rawItems)
-{
-    QStringList cleaned;
-    QSet<QString> seen;
-    cleaned.reserve(rawItems.size());
-    for (const QString& item : rawItems) {
-        const QString path = Environment::GameEnvironmentService::cleanPath(item);
-        if (path.isEmpty()) {
-            continue;
-        }
-        const QString key = path.toLower();
-        if (!seen.contains(key)) {
-            seen.insert(key);
-            cleaned.append(path);
-        }
-    }
-    return cleaned;
-}
+using Common::Internal::cleanLocalPathList;
+using Common::Internal::collectMapsSearchDirs;
+using Common::Internal::resolveSearchTargets;
+using Common::Internal::runMapBatchScan;
 
 bool isRelativeModelEntry(const QString& rawItem, QString& outNormalized)
 {
@@ -106,11 +93,7 @@ ModelImportRequest sanitizeRequest(const ModelImportRequest& request)
 
 QString normalizeSearchRoot(const QString& root)
 {
-    QString normalized = Core::Path::PathUtils::normalize(root);
-    if (normalized.size() == 2 && normalized.at(0).isLetter() && normalized.at(1) == u':') {
-        normalized.append(u'/');
-    }
-    return normalized;
+    return Core::Path::PathUtils::normalizeSearchRoot(root);
 }
 
 Domain::Model::CharacterRigMode toCharacterRigMode(int modeValue) noexcept
@@ -192,6 +175,7 @@ void resolveModelInputs(
         }
     };
 
+    QStringList localCandidatePaths;
     for (const QString& rawItem : sourceModelPaths) {
         QString relNorm;
         if (isRelativeModelEntry(rawItem, relNorm)) {
@@ -207,26 +191,16 @@ void resolveModelInputs(
             context.warning(ModelImportService::tr("Source model path does not exist: %1").arg(rawItem));
             continue;
         }
-        if (fi.isDir()) {
-            QStringList dirMatches;
-            QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
-            while (it.hasNext()) {
-                const QString f = it.next();
-                if (f.endsWith(QStringLiteral(".mdl"), Qt::CaseInsensitive)) {
-                    dirMatches.append(f);
-                }
-            }
-            dirMatches.sort(Qt::CaseInsensitive);
-            for (const QString& f : dirMatches) {
-                pushLocalMdl(f);
-            }
-        } else if (fi.isFile()) {
-            if (!fi.fileName().endsWith(QStringLiteral(".mdl"), Qt::CaseInsensitive)) {
-                context.warning(ModelImportService::tr("Ignoring unsupported source file: %1").arg(rawItem));
-                continue;
-            }
-            pushLocalMdl(fi.absoluteFilePath());
+        if (fi.isFile() && !fi.fileName().endsWith(QStringLiteral(".mdl"), Qt::CaseInsensitive)) {
+            context.warning(ModelImportService::tr("Ignoring unsupported source file: %1").arg(rawItem));
+            continue;
         }
+        localCandidatePaths.append(rawItem);
+    }
+    const QStringList collectedMdls = Core::FileSystem::FileSystem::collectFilesByExtension(
+        localCandidatePaths, {QStringLiteral(".mdl")}, context.token());
+    for (const QString& f : collectedMdls) {
+        pushLocalMdl(f);
     }
 
     for (const QString& absPath : expandedLocalMdls) {
@@ -304,25 +278,6 @@ void resolveModelInputs(
     }
 }
 
-std::vector<Domain::Game::SearchTarget> resolveSearchTargets(const Common::ValidatedBaseImport& base)
-{
-    const Core::Path::FilesystemPath gameInfoDir(base.s1GameInfoDir);
-    auto inspectResult = Domain::Game::GameInstallationResolver::inspectGameInfo(gameInfoDir);
-    if (inspectResult.isSuccess() && !inspectResult.value().gameInfo.searchTargets().empty()) {
-        return inspectResult.value().gameInfo.searchTargets();
-    }
-
-    std::vector<Domain::Game::SearchTarget> fallbackTargets;
-    if (gameInfoDir.isValid()) {
-        fallbackTargets.push_back(Domain::Game::SearchTarget::makeDirectory(gameInfoDir));
-    }
-    const Core::Path::FilesystemPath source1Dir(base.source1GameDir);
-    if (source1Dir.isValid() && source1Dir.toString().compare(gameInfoDir.toString(), Qt::CaseInsensitive) != 0) {
-        fallbackTargets.push_back(Domain::Game::SearchTarget::makeDirectory(source1Dir));
-    }
-    return fallbackTargets;
-}
-
 ModelImportResultDTO toApplicationResult(const Workflow::Model::ModelImportResult& wfResult)
 {
     ModelImportResultDTO dto;
@@ -354,30 +309,17 @@ Core::Result<ModelImportResultDTO> executeImportInternal(
 
     auto prereqResult = prereqService->prepare(request, context, /*requireSource1=*/true);
     if (!prereqResult.isSuccess()) {
-        if (prereqResult.isCancelled()) {
-            return Core::Result<ModelImportResultDTO>::cancelled(prereqResult.message());
-        }
-        if (prereqResult.isSkipped()) {
-            return Core::Result<ModelImportResultDTO>::skipped(prereqResult.message());
-        }
-        return Core::Result<ModelImportResultDTO>::failure(prereqResult.error(), prereqResult.message());
+        return prereqResult.propagateNonSuccess<ModelImportResultDTO>();
     }
 
     const auto& base = prereqResult.value();
     const Core::Path::FilesystemPath cs2BasePath(base.cs2BaseDir);
-    const Core::Path::FilesystemPath addonsRoot = cs2BasePath / QStringLiteral("content/csgo_addons");
-    const auto resolvedContentDir = addonsRoot.resolveBelow(base.addonName);
-    if (!resolvedContentDir.has_value()) {
-        return Core::Result<ModelImportResultDTO>::failure(
-            Core::Error::ErrorCode::InvalidPath,
-            ModelImportService::tr("Invalid target addon name: %1").arg(base.addonName));
-    }
 
     Workflow::Model::ModelImportOptions options;
     if (!base.source1GameDir.isEmpty()) {
         options.searchTargets = resolveSearchTargets(base);
     }
-    options.destContentDir = *resolvedContentDir;
+    options.destContentDir = base.destContentDir;
     options.cs2BaseDir = cs2BasePath;
     options.vpkIndex = base.vpkIndex;
     options.cs2Index = base.cs2Index;
@@ -415,32 +357,13 @@ Core::Result<ModelImportResultDTO> executeImportInternal(
 
     Workflow::Model::ModelImportWorkflow workflow;
     auto wfResult = workflow.execute(options, context);
-
     if (wfResult.isCancelled()) {
         context.info(ModelImportService::tr("Model import workflow was cancelled"));
-        return Core::Result<ModelImportResultDTO>::cancelled(wfResult.message());
-    }
-
-    if (wfResult.isSkipped()) {
+    } else if (wfResult.isSkipped()) {
         context.info(ModelImportService::tr("Model import workflow was skipped: %1")
                          .arg(wfResult.message()));
-        return Core::Result<ModelImportResultDTO>::skipped(wfResult.message());
     }
-
-    if (wfResult.isSuccess()) {
-        return Core::Result<ModelImportResultDTO>::success(
-            toApplicationResult(wfResult.value()),
-            wfResult.message());
-    }
-
-    if (wfResult.hasValue()) {
-        return Core::Result<ModelImportResultDTO>::failure(
-            wfResult.error(),
-            wfResult.message(),
-            toApplicationResult(wfResult.value()));
-    }
-
-    return Core::Result<ModelImportResultDTO>::failure(wfResult.error(), wfResult.message());
+    return wfResult.map(toApplicationResult);
 }
 
 } // namespace
@@ -471,346 +394,133 @@ Async::TaskHandle ModelImportService::importModelsAsync(
     const ModelImportRequest& request,
     ImportCallback callback)
 {
-    // 1. Safe shared ownership check BEFORE modifying any state:
-    auto self = weak_from_this().lock();
-    if (!self) {
-        if (callback) {
-            callback(Core::Result<ModelImportResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("ModelImportService instance must be managed by std::shared_ptr to start async operations")));
-        }
-        return Async::TaskHandle{};
-    }
+    return m_importSlot.launch<ModelImportResultDTO>(
+        this,
+        tr("ModelImportService instance must be managed by std::shared_ptr to start async operations"),
+        tr("Another model import operation is already in progress"),
+        tr("Failed to start async model import task"),
+        [](ModelImportService& svc, bool busy) { emit svc.isImportingChanged(busy); },
+        [request](const std::shared_ptr<ModelImportService>& self, auto completionCallback) {
+            const ModelImportRequest cleanedRequest = sanitizeRequest(request);
+            const int totalItems = cleanedRequest.sourceModelPaths.size();
 
-    // 2. Reject overlapping imports atomically:
-    bool expected = false;
-    if (!m_isImporting.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-        if (callback) {
-            callback(Core::Result<ModelImportResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("Another model import operation is already in progress")));
-        }
-        return Async::TaskHandle{};
-    }
-
-    QMetaObject::invokeMethod(
-        self.get(),
-        [self]() { emit self->isImportingChanged(true); },
-        Qt::QueuedConnection);
-
-    // RAII scope guard rolls back state and notifies on QObject thread if dispatch throws.
-    auto launchGuard = qScopeGuard([self]() {
-        if (self->m_isImporting.exchange(false, std::memory_order_acq_rel)) {
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                self->m_activeTaskHandle = Async::TaskHandle{};
+            QString logBaseName = QStringLiteral("models_batch");
+            QString taskName;
+            if (totalItems == 1) {
+                const QString singleItem = cleanedRequest.sourceModelPaths.first();
+                const QFileInfo fi(singleItem);
+                const QString displayName = fi.fileName().isEmpty() ? singleItem : fi.fileName();
+                if (!fi.completeBaseName().isEmpty()) {
+                    logBaseName = fi.completeBaseName();
+                }
+                taskName = tr("Import Model: %1").arg(displayName);
+            } else {
+                taskName = tr("Import Models (%1 items)").arg(totalItems);
             }
-            QMetaObject::invokeMethod(
-                self.get(),
-                [self]() { emit self->isImportingChanged(false); },
-                Qt::QueuedConnection);
-        }
-    });
 
-    try {
-        const ModelImportRequest cleanedRequest = sanitizeRequest(request);
-        const int totalItems = cleanedRequest.sourceModelPaths.size();
-
-        QString logBaseName = QStringLiteral("models_batch");
-        QString taskName;
-        if (totalItems == 1) {
-            const QString singleItem = cleanedRequest.sourceModelPaths.first();
-            const QFileInfo fi(singleItem);
-            const QString displayName = fi.fileName().isEmpty() ? singleItem : fi.fileName();
-            if (!fi.completeBaseName().isEmpty()) {
-                logBaseName = fi.completeBaseName();
-            }
-            taskName = tr("Import Model: %1").arg(displayName);
-        } else {
-            taskName = tr("Import Models (%1 items)").arg(totalItems);
-        }
-
-        auto worker = [self, cleanedRequest](
-                          std::shared_ptr<Core::Logging::TaskLoggingContext> taskCtx,
-                          Core::Async::CancellationToken token) -> Core::Result<ModelImportResultDTO> {
-            Workflow::Common::ImportContext ctx(taskCtx.get(), std::move(token));
-            std::shared_ptr<Common::ImportPrerequisiteService> prereq;
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                prereq = self->m_prerequisiteService;
-            }
-            return executeImportInternal(prereq, cleanedRequest, ctx);
-        };
-
-        auto completionCallback = [self, cb = std::move(callback)](
-                                      const Core::Result<ModelImportResultDTO>& result) {
-            if (self->m_isImporting.exchange(false, std::memory_order_acq_rel)) {
+            auto worker = [self, cleanedRequest](
+                              std::shared_ptr<Core::Logging::TaskLoggingContext> taskCtx,
+                              Core::Async::CancellationToken token) -> Core::Result<ModelImportResultDTO> {
+                Workflow::Common::ImportContext ctx(taskCtx.get(), std::move(token));
+                std::shared_ptr<Common::ImportPrerequisiteService> prereq;
                 {
                     std::lock_guard<std::mutex> lock(self->m_mutex);
-                    self->m_activeTaskHandle = Async::TaskHandle{};
+                    prereq = self->m_prerequisiteService;
                 }
-                QMetaObject::invokeMethod(
-                    self.get(),
-                    [self]() { emit self->isImportingChanged(false); },
-                    Qt::QueuedConnection);
-            }
-            if (cb) {
-                cb(result);
-            }
-        };
+                return executeImportInternal(prereq, cleanedRequest, ctx);
+            };
 
-        Async::TaskHandle handle = Async::AsyncTaskRunner::runWorkflowTask<ModelImportResultDTO>(
-            taskName,
-            logBaseName,
-            self.get(),
-            std::move(worker),
-            std::move(completionCallback),
-            QThreadPool::globalInstance());
-
-        // AsyncTaskRunner now guarantees completionCallback invocation, so dismiss launchGuard.
-        launchGuard.dismiss();
-
-        if (handle.isValid()) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_isImporting.load(std::memory_order_acquire)) {
-                m_activeTaskHandle = handle;
-            }
-        }
-
-        return handle;
-    } catch (const std::exception& ex) {
-        if (callback) {
-            callback(Core::Result<ModelImportResultDTO>::failure(
-                Core::Error::ErrorCode::OperationFailed,
-                tr("Failed to start async model import task: %1").arg(QString::fromUtf8(ex.what()))));
-        }
-        return Async::TaskHandle{};
-    } catch (...) {
-        if (callback) {
-            callback(Core::Result<ModelImportResultDTO>::failure(
-                Core::Error::ErrorCode::Unknown,
-                tr("Failed to start async model import task due to an unknown exception")));
-        }
-        return Async::TaskHandle{};
-    }
+            return Async::AsyncTaskRunner::runWorkflowTask<ModelImportResultDTO>(
+                taskName,
+                logBaseName,
+                self.get(),
+                std::move(worker),
+                std::move(completionCallback),
+                QThreadPool::globalInstance());
+        },
+        std::move(callback));
 }
 
 void ModelImportService::cancelCurrentImport()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_activeTaskHandle.isValid()) {
-        m_activeTaskHandle.cancel();
-    }
+    m_importSlot.cancel();
 }
 
 void ModelImportService::cancelCurrentMapScan()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_activeScanHandle.isValid()) {
-        m_activeScanHandle.cancel();
-    }
+    m_mapScanSlot.cancel();
 }
 
 bool ModelImportService::isImporting() const noexcept
 {
-    return m_isImporting.load(std::memory_order_acquire);
+    return m_importSlot.isActive();
 }
 
 bool ModelImportService::isScanningMap() const noexcept
 {
-    return m_isScanningMap.load(std::memory_order_acquire);
+    return m_mapScanSlot.isActive();
 }
 
 Async::TaskHandle ModelImportService::scanMapModelsAsync(
     const MapModelScanRequest& request,
     MapScanCallback callback)
 {
-    auto self = weak_from_this().lock();
-    if (!self) {
-        if (callback) {
-            callback(Core::Result<MapModelScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("ModelImportService instance must be managed by std::shared_ptr to start async operations")));
-        }
-        return Async::TaskHandle{};
-    }
+    return m_mapScanSlot.launch<MapModelScanResultDTO>(
+        this,
+        tr("ModelImportService instance must be managed by std::shared_ptr to start async operations"),
+        tr("Another map model scan is already in progress"),
+        tr("Failed to start map model scan"),
+        [](ModelImportService& svc, bool busy) { emit svc.isScanningMapChanged(busy); },
+        [request](const std::shared_ptr<ModelImportService>& self, auto completionCallback) {
+            MapModelScanRequest cleaned;
+            cleaned.mapPaths = cleanLocalPathList(request.mapPaths);
+            cleaned.source1GameDir = Environment::GameEnvironmentService::cleanPath(request.source1GameDir);
+            cleaned.s1GameInfoDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
 
-    bool expected = false;
-    if (!m_isScanningMap.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-        if (callback) {
-            callback(Core::Result<MapModelScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                tr("Another map model scan is already in progress")));
-        }
-        return Async::TaskHandle{};
-    }
+            auto worker = [cleaned](
+                              const Async::SystemTaskLog& sysLog,
+                              Core::Async::CancellationToken token) -> Core::Result<MapModelScanResultDTO> {
+                Domain::Map::MapModelScanOptions scanOpts;
+                scanOpts.token = token;
+                scanOpts.instanceSearchDirs = collectMapsSearchDirs(cleaned.s1GameInfoDir, cleaned.source1GameDir);
 
-    QMetaObject::invokeMethod(
-        self.get(),
-        [self]() { emit self->isScanningMapChanged(true); },
-        Qt::QueuedConnection);
-
-    auto launchGuard = qScopeGuard([self]() {
-        if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                self->m_activeScanHandle = Async::TaskHandle{};
-            }
-            QMetaObject::invokeMethod(
-                self.get(),
-                [self]() { emit self->isScanningMapChanged(false); },
-                Qt::QueuedConnection);
-        }
-    });
-
-    try {
-        MapModelScanRequest cleaned;
-        cleaned.mapPaths = cleanLocalPathList(request.mapPaths);
-        cleaned.source1GameDir = Environment::GameEnvironmentService::cleanPath(request.source1GameDir);
-        cleaned.s1GameInfoDir = Environment::GameEnvironmentService::cleanPath(request.s1GameInfoDir);
-
-        auto worker = [cleaned](
-                          const Async::SystemTaskLog& sysLog,
-                          Core::Async::CancellationToken token) -> Core::Result<MapModelScanResultDTO> {
-            if (cleaned.mapPaths.isEmpty()) {
-                return Core::Result<MapModelScanResultDTO>::failure(
-                    Core::Error::ErrorCode::InvalidArgument,
-                    tr("No map files were specified"));
-            }
-
-            Domain::Map::MapModelScanOptions scanOpts;
-            scanOpts.token = token;
-
-            QSet<QString> seenInstanceDirs;
-            auto appendMapsDir = [&](const QString& baseDir) {
-                if (baseDir.isEmpty()) {
-                    return;
+                QSet<QString> seenModels;
+                auto res = runMapBatchScan<MapModelScanResultDTO>(
+                    cleaned.mapPaths,
+                    tr("No map files were specified"),
+                    tr("Map model scan was cancelled"),
+                    tr("Failed to scan selected map files"),
+                    sysLog,
+                    token,
+                    [&](const Core::Path::FilesystemPath& mapPath) {
+                        return Domain::Map::MapAssetScanner::scanModels(mapPath, scanOpts);
+                    },
+                    [&](const Domain::Map::MapModelScanResult& single, MapModelScanResultDTO& dto) {
+                        for (const QString& mdl : single.modelRelativePaths) {
+                            if (!seenModels.contains(mdl)) {
+                                seenModels.insert(mdl);
+                                dto.modelRelativePaths.append(mdl);
+                            }
+                        }
+                    });
+                if (res.isSuccess()) {
+                    const auto& dto = res.value();
+                    sysLog.info(QStringLiteral("Scanned %1 map(s): %2 model(s), %3 BSP pack(s)")
+                        .arg(dto.scannedMapCount)
+                        .arg(dto.modelRelativePaths.size())
+                        .arg(dto.extraPackArchives.size()));
                 }
-                const Core::Path::FilesystemPath mapsDir =
-                    Core::Path::FilesystemPath(baseDir) / QStringLiteral("maps");
-                if (mapsDir.exists() && mapsDir.isDirectory()) {
-                    const QString key = normalizeSearchRoot(mapsDir.toString()).toLower();
-                    if (!seenInstanceDirs.contains(key)) {
-                        seenInstanceDirs.insert(key);
-                        scanOpts.instanceSearchDirs.push_back(mapsDir);
-                    }
-                }
+                return res;
             };
-            appendMapsDir(cleaned.s1GameInfoDir);
-            appendMapsDir(cleaned.source1GameDir);
 
-            MapModelScanResultDTO dto;
-            QSet<QString> seenModels;
-            QSet<QString> seenPacks;
-            QString firstErrorMsg;
-            Core::Error::Error firstError;
-
-            for (const QString& mapPath : cleaned.mapPaths) {
-                if (token.isCancelled()) {
-                    return Core::Result<MapModelScanResultDTO>::cancelled(
-                        tr("Map model scan was cancelled"));
-                }
-
-                auto scanRes = Domain::Map::MapAssetScanner::scanModels(
-                    Core::Path::FilesystemPath(mapPath),
-                    scanOpts);
-                if (scanRes.isCancelled()) {
-                    return Core::Result<MapModelScanResultDTO>::cancelled(scanRes.message());
-                }
-                if (scanRes.isFailure()) {
-                    const QString warn = tr("Failed to scan map '%1': %2").arg(mapPath, scanRes.message());
-                    sysLog.warning(warn);
-                    dto.warnings.append(warn);
-                    if (firstErrorMsg.isEmpty()) {
-                        firstErrorMsg = scanRes.message();
-                        firstError = scanRes.error();
-                    }
-                    continue;
-                }
-
-                const auto& single = scanRes.value();
-                dto.scannedMapCount += 1;
-                for (const QString& mdl : single.modelRelativePaths) {
-                    if (!seenModels.contains(mdl)) {
-                        seenModels.insert(mdl);
-                        dto.modelRelativePaths.append(mdl);
-                    }
-                }
-                for (const QString& w : single.warnings) {
-                    dto.warnings.append(w);
-                    sysLog.warning(w);
-                }
-                if (single.isBsp) {
-                    const QString packKey = mapPath.toLower();
-                    if (!seenPacks.contains(packKey)) {
-                        seenPacks.insert(packKey);
-                        dto.extraPackArchives.append(mapPath);
-                    }
-                }
-            }
-
-            if (dto.scannedMapCount == 0) {
-                return Core::Result<MapModelScanResultDTO>::failure(
-                    firstError.isSuccess() ? Core::Error::Error(Core::Error::ErrorCode::OperationFailed, firstErrorMsg) : firstError,
-                    firstErrorMsg.isEmpty() ? tr("Failed to scan selected map files") : firstErrorMsg);
-            }
-
-            sysLog.info(QStringLiteral("Scanned %1 map(s): %2 model(s), %3 BSP pack(s)")
-                .arg(dto.scannedMapCount)
-                .arg(dto.modelRelativePaths.size())
-                .arg(dto.extraPackArchives.size()));
-
-            return Core::Result<MapModelScanResultDTO>::success(std::move(dto));
-        };
-
-        auto completionCallback = [self, cb = std::move(callback)](
-                                      const Core::Result<MapModelScanResultDTO>& result) {
-            if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
-                {
-                    std::lock_guard<std::mutex> lock(self->m_mutex);
-                    self->m_activeScanHandle = Async::TaskHandle{};
-                }
-                QMetaObject::invokeMethod(
-                    self.get(),
-                    [self]() { emit self->isScanningMapChanged(false); },
-                    Qt::QueuedConnection);
-            }
-            if (cb) {
-                cb(result);
-            }
-        };
-
-        Async::TaskHandle handle = Async::AsyncTaskRunner::runSystemTask<MapModelScanResultDTO>(
-            QStringLiteral("Scan Map Models"),
-            self.get(),
-            std::move(worker),
-            std::move(completionCallback),
-            QThreadPool::globalInstance());
-
-        launchGuard.dismiss();
-
-        if (handle.isValid()) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_isScanningMap.load(std::memory_order_acquire)) {
-                m_activeScanHandle = handle;
-            }
-        }
-        return handle;
-    } catch (const std::exception& ex) {
-        if (callback) {
-            callback(Core::Result<MapModelScanResultDTO>::failure(
-                Core::Error::ErrorCode::OperationFailed,
-                tr("Failed to start map model scan: %1").arg(QString::fromUtf8(ex.what()))));
-        }
-        return Async::TaskHandle{};
-    } catch (...) {
-        if (callback) {
-            callback(Core::Result<MapModelScanResultDTO>::failure(
-                Core::Error::ErrorCode::Unknown,
-                tr("Failed to start map model scan due to an unknown exception")));
-        }
-        return Async::TaskHandle{};
-    }
+            return Async::AsyncTaskRunner::runSystemTask<MapModelScanResultDTO>(
+                QStringLiteral("Scan Map Models"),
+                self.get(),
+                std::move(worker),
+                std::move(completionCallback),
+                QThreadPool::globalInstance());
+        },
+        std::move(callback));
 }
 
 std::shared_ptr<Common::ImportPrerequisiteService> ModelImportService::prerequisiteService() const

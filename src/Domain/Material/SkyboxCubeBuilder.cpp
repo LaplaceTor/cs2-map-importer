@@ -14,27 +14,6 @@ namespace Domain::Material {
 
 namespace {
 
-float sampleBilinearClamped(const float* plane, int w, int h, float tx, float ty) noexcept
-{
-    const float clampedX = std::clamp(tx, 0.0f, static_cast<float>(w - 1));
-    const float clampedY = std::clamp(ty, 0.0f, static_cast<float>(h - 1));
-    const int x0 = static_cast<int>(std::floor(clampedX));
-    const int y0 = static_cast<int>(std::floor(clampedY));
-    const int x1 = std::min(x0 + 1, w - 1);
-    const int y1 = std::min(y0 + 1, h - 1);
-    const float fx = clampedX - static_cast<float>(x0);
-    const float fy = clampedY - static_cast<float>(y0);
-
-    const float p00 = plane[static_cast<std::size_t>(y0) * w + x0];
-    const float p10 = plane[static_cast<std::size_t>(y0) * w + x1];
-    const float p01 = plane[static_cast<std::size_t>(y1) * w + x0];
-    const float p11 = plane[static_cast<std::size_t>(y1) * w + x1];
-
-    const float top = p00 * (1.0f - fx) + p10 * fx;
-    const float bottom = p01 * (1.0f - fx) + p11 * fx;
-    return top * (1.0f - fy) + bottom * fy;
-}
-
 Core::Result<TextureImage> resampleAndTintFaceToLinear(
     const TextureImage& src,
     const SkyboxFaceTransform& transform,
@@ -123,10 +102,10 @@ Core::Result<TextureImage> resampleAndTintFaceToLinear(
             const float texelY = vPrime * fSrcH - 0.5f;
 
             const std::size_t idx = rowStart + static_cast<std::size_t>(x);
-            dstR[idx] = sampleBilinearClamped(srcR, srcW, srcH, texelX, texelY) * colorScale[0];
-            dstG[idx] = sampleBilinearClamped(srcG, srcW, srcH, texelX, texelY) * colorScale[1];
-            dstB[idx] = sampleBilinearClamped(srcB, srcW, srcH, texelX, texelY) * colorScale[2];
-            dstA[idx] = srcA != nullptr ? sampleBilinearClamped(srcA, srcW, srcH, texelX, texelY) : 1.0f;
+            dstR[idx] = src.sampleBilinearClamped(0, texelX, texelY) * colorScale[0];
+            dstG[idx] = src.sampleBilinearClamped(1, texelX, texelY) * colorScale[1];
+            dstB[idx] = src.sampleBilinearClamped(2, texelX, texelY) * colorScale[2];
+            dstA[idx] = srcA != nullptr ? src.sampleBilinearClamped(3, texelX, texelY) : 1.0f;
         }
     }
 

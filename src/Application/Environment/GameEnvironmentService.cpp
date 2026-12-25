@@ -6,7 +6,9 @@
 #include "Domain/Game/GameRegistry.h"
 #include "Domain/Game/GameType.h"
 #include "Domain/Game/GameInstallationResolver.h"
+#include "Core/FileSystem/FileSystem.h"
 #include "Core/Path/PathUtils.h"
+#include <QDir>
 #include <QUrl>
 #include <utility>
 
@@ -16,51 +18,48 @@ namespace {
 
 Domain::Game::GameType resolveGameTypeFromName(const QString& typeName)
 {
+    if (const auto* def = Domain::Game::GameRegistry::findByNameOrAlias(typeName)) {
+        return def->type;
+    }
     const QString lower = typeName.trimmed().toLower();
-    if (lower == QStringLiteral("cs: global offensive") || lower == QStringLiteral("cs:go") ||
-        lower == QStringLiteral("counter-strike: global offensive") ||
-        lower == QStringLiteral("counter-strike global offensive") ||
-        lower == QStringLiteral("csgo")) {
+    if (lower == QStringLiteral("cs: global offensive")) {
         return Domain::Game::GameType::CSGO;
     }
-    if (lower == QStringLiteral("cs: source") || lower == QStringLiteral("cs:s") ||
-        lower == QStringLiteral("counter-strike: source") ||
-        lower == QStringLiteral("counter-strike source") ||
-        lower == QStringLiteral("css")) {
-        return Domain::Game::GameType::CSS;
-    }
-    if (lower == QStringLiteral("half-life 2") || lower == QStringLiteral("hl2")) {
-        return Domain::Game::GameType::HL2;
-    }
-    if (lower == QStringLiteral("left 4 dead") || lower == QStringLiteral("l4d")) {
-        return Domain::Game::GameType::L4D;
-    }
-    if (lower == QStringLiteral("left 4 dead 2") || lower == QStringLiteral("l4d2")) {
-        return Domain::Game::GameType::L4D2;
-    }
-    if (lower == QStringLiteral("portal")) {
-        return Domain::Game::GameType::Portal;
-    }
-    if (lower == QStringLiteral("portal 2") || lower == QStringLiteral("portal2")) {
-        return Domain::Game::GameType::Portal2;
-    }
-    if (lower == QStringLiteral("team fortress 2") || lower == QStringLiteral("tf2")) {
-        return Domain::Game::GameType::TF2;
-    }
-    if (lower == QStringLiteral("garry's mod") || lower == QStringLiteral("garrysmod") || lower == QStringLiteral("gmod")) {
-        return Domain::Game::GameType::GMod;
-    }
-    if (lower == QStringLiteral("black mesa") || lower == QStringLiteral("blackmesa")) {
-        return Domain::Game::GameType::BlackMesa;
-    }
-    if (lower == QStringLiteral("counter-strike 2") || lower == QStringLiteral("cs2")) {
-        return Domain::Game::GameType::CS2;
-    }
-    if (lower == QStringLiteral("custom") || lower == QStringLiteral("custom game") ||
-        lower == QStringLiteral("other") || lower == QStringLiteral("other source 1 game")) {
+    if (lower == QStringLiteral("custom game") ||
+        lower == QStringLiteral("other") ||
+        lower == QStringLiteral("other source 1 game")) {
         return Domain::Game::GameType::Custom;
     }
-    return Domain::Game::GameRegistry::stringToGameType(typeName);
+    return Domain::Game::GameType::Unknown;
+}
+
+Core::Result<GameInstallationInfo> resolveSource1Info(
+    Domain::Game::GameType type,
+    const QString& normalizedPath)
+{
+    Core::Path::FilesystemPath fsPath(normalizedPath);
+    auto resolvedResult = (type == Domain::Game::GameType::Custom)
+        ? Domain::Game::GameInstallationResolver::inspectGameInfo(fsPath)
+        : Domain::Game::GameInstallationResolver::resolveSource1(type, fsPath);
+
+    if (!resolvedResult.isSuccess()) {
+        return resolvedResult.propagateNonSuccess<GameInstallationInfo>();
+    }
+    return Core::Result<GameInstallationInfo>::success(
+        toInstallationInfo(resolvedResult.value()));
+}
+
+Core::Result<GameInstallationInfo> resolveSource2Info(
+    const QString& normalizedPath,
+    Domain::Game::GameType hintType)
+{
+    Core::Path::FilesystemPath fsPath(normalizedPath);
+    auto resolvedResult = Domain::Game::GameInstallationResolver::resolveSource2(fsPath, hintType);
+    if (!resolvedResult.isSuccess()) {
+        return resolvedResult.propagateNonSuccess<GameInstallationInfo>();
+    }
+    return Core::Result<GameInstallationInfo>::success(
+        toInstallationInfo(resolvedResult.value()));
 }
 
 } // anonymous namespace
@@ -111,26 +110,12 @@ QString GameEnvironmentService::leasedVpkFilePath() const
 
 QStringList GameEnvironmentService::s1GameTypes() const
 {
-    return {
-        QStringLiteral("CSGO"),
-        QStringLiteral("CS: Source"),
-        QStringLiteral("Half-Life 2"),
-        QStringLiteral("Left 4 Dead"),
-        QStringLiteral("Left 4 Dead 2"),
-        QStringLiteral("Portal"),
-        QStringLiteral("Portal 2"),
-        QStringLiteral("Team Fortress 2"),
-        QStringLiteral("Garry's Mod"),
-        QStringLiteral("Black Mesa"),
-        QStringLiteral("Custom")
-    };
+    return Domain::Game::GameRegistry::displayNamesForEngine(Domain::Game::EngineType::Source1);
 }
 
 QStringList GameEnvironmentService::s2GameTypes() const
 {
-    return {
-        QStringLiteral("Counter-Strike 2")
-    };
+    return Domain::Game::GameRegistry::displayNamesForEngine(Domain::Game::EngineType::Source2);
 }
 
 QString GameEnvironmentService::cleanPath(const QString& pathOrUrl)
@@ -158,6 +143,27 @@ QString GameEnvironmentService::cleanPath(const QString& pathOrUrl)
         }
     }
     return Core::Path::PathUtils::normalize(trimmed);
+}
+
+QStringList GameEnvironmentService::expandSourcePaths(
+    const QStringList& rawPaths,
+    const QStringList& allowedExtensions)
+{
+    QStringList cleanedPaths;
+    cleanedPaths.reserve(rawPaths.size());
+    for (const QString& raw : rawPaths) {
+        const QString cleaned = cleanPath(raw);
+        if (!cleaned.isEmpty()) {
+            cleanedPaths.append(cleaned);
+        }
+    }
+    return Core::FileSystem::FileSystem::collectFilesByExtension(
+        cleanedPaths,
+        allowedExtensions,
+        {},
+        nullptr,
+        /*nativeSeparators=*/true,
+        /*includeMissingMatchingFiles=*/false);
 }
 
 void GameEnvironmentService::detectEnvironmentAsync(
@@ -196,19 +202,14 @@ void GameEnvironmentService::validateSource1FolderAsync(
                 return Core::Result<GameInstallationInfo>::skipped(errMsg);
             }
 
-            Core::Path::FilesystemPath fsPath(normalizedPath);
-            auto resolvedResult = (type == Domain::Game::GameType::Custom)
-                ? Domain::Game::GameInstallationResolver::inspectGameInfo(fsPath)
-                : Domain::Game::GameInstallationResolver::resolveSource1(type, fsPath);
-
-            if (resolvedResult.isSuccess()) {
-                auto info = toInstallationInfo(resolvedResult.value());
-                sysLog.info(QStringLiteral("Validation completed successfully: %1").arg(info.displayName));
-                return Core::Result<GameInstallationInfo>::success(std::move(info));
+            auto res = resolveSource1Info(type, normalizedPath);
+            if (res.isSuccess()) {
+                sysLog.info(QStringLiteral("Validation completed successfully: %1").arg(res.value().displayName));
+                return res;
             }
 
-            sysLog.error(QStringLiteral("Validation failed for %1 at: %2: %3").arg(effectiveName, normalizedPath, resolvedResult.message()));
-            return Core::Result<GameInstallationInfo>::failure(resolvedResult.error(), resolvedResult.message());
+            sysLog.error(QStringLiteral("Validation failed for %1 at: %2: %3").arg(effectiveName, normalizedPath, res.message()));
+            return res;
         },
         std::move(callback));
 }
@@ -222,16 +223,11 @@ Core::Result<GameInstallationInfo> GameEnvironmentService::validateSource1Folder
         return Core::Result<GameInstallationInfo>::failure(Core::Error::ErrorCode::InvalidArgument, QCoreApplication::translate("GameEnvironmentService", "Target path is empty"));
     }
 
-    Core::Path::FilesystemPath fsPath(normalizedPath);
-    Domain::Game::GameType type = resolveGameTypeFromName(typeName);
-    auto resolvedResult = (type == Domain::Game::GameType::Custom)
-        ? Domain::Game::GameInstallationResolver::inspectGameInfo(fsPath)
-        : Domain::Game::GameInstallationResolver::resolveSource1(type, fsPath);
-
-    if (!resolvedResult.isSuccess()) {
-        return Core::Result<GameInstallationInfo>::failure(resolvedResult.error(), QCoreApplication::translate("GameEnvironmentService", "Source 1 validation failed"));
+    auto res = resolveSource1Info(resolveGameTypeFromName(typeName), normalizedPath);
+    if (!res.isSuccess()) {
+        return Core::Result<GameInstallationInfo>::failure(res.error(), QCoreApplication::translate("GameEnvironmentService", "Source 1 validation failed"));
     }
-    return Core::Result<GameInstallationInfo>::success(toInstallationInfo(resolvedResult.value()));
+    return res;
 }
 
 void GameEnvironmentService::validateSource2FolderAsync(
@@ -252,16 +248,14 @@ void GameEnvironmentService::validateSource2FolderAsync(
                 return Core::Result<GameInstallationInfo>::skipped(errMsg);
             }
 
-            Core::Path::FilesystemPath fsPath(normalizedPath);
-            auto resolvedResult = Domain::Game::GameInstallationResolver::resolveSource2(fsPath, Domain::Game::GameType::Unknown);
-            if (resolvedResult.isSuccess()) {
-                auto info = toInstallationInfo(resolvedResult.value());
-                sysLog.info(QStringLiteral("Validation completed successfully: %1").arg(info.displayName));
-                return Core::Result<GameInstallationInfo>::success(std::move(info));
+            auto res = resolveSource2Info(normalizedPath, Domain::Game::GameType::Unknown);
+            if (res.isSuccess()) {
+                sysLog.info(QStringLiteral("Validation completed successfully: %1").arg(res.value().displayName));
+                return res;
             }
 
-            sysLog.error(QStringLiteral("Validation failed for Source 2 at: %1: %2").arg(normalizedPath, resolvedResult.message()));
-            return Core::Result<GameInstallationInfo>::failure(resolvedResult.error(), resolvedResult.message());
+            sysLog.error(QStringLiteral("Validation failed for Source 2 at: %1: %2").arg(normalizedPath, res.message()));
+            return res;
         },
         std::move(callback));
 }
@@ -274,12 +268,11 @@ Core::Result<GameInstallationInfo> GameEnvironmentService::validateSource2Folder
         return Core::Result<GameInstallationInfo>::failure(Core::Error::ErrorCode::InvalidArgument, QCoreApplication::translate("GameEnvironmentService", "Target path is empty"));
     }
 
-    Core::Path::FilesystemPath fsPath(normalizedPath);
-    auto resolvedResult = Domain::Game::GameInstallationResolver::resolveSource2(fsPath);
-    if (!resolvedResult.isSuccess()) {
-        return Core::Result<GameInstallationInfo>::failure(resolvedResult.error(), QCoreApplication::translate("GameEnvironmentService", "Source 2 validation failed"));
+    auto res = resolveSource2Info(normalizedPath, Domain::Game::GameType::CS2);
+    if (!res.isSuccess()) {
+        return Core::Result<GameInstallationInfo>::failure(res.error(), QCoreApplication::translate("GameEnvironmentService", "Source 2 validation failed"));
     }
-    return Core::Result<GameInstallationInfo>::success(toInstallationInfo(resolvedResult.value()));
+    return res;
 }
 
 Core::Result<void> GameEnvironmentService::validateGameInSteam(const QString& typeName)

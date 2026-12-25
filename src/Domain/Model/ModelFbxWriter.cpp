@@ -22,14 +22,16 @@
 #include "Core/Error/ErrorCode.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/AtomicFile.h"
+#include "Domain/Model/Internal/ModelMath.h"
 
 namespace Domain::Model {
 namespace {
 
+using namespace Internal;
+
 constexpr std::uint32_t kFbxVersion = 7400U;
 constexpr std::int64_t kFbxKTimeOneSecond = 46186158000LL;
 constexpr std::size_t kCompressThreshold = 64;
-constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
 
 // Verified Binary FBX 7.4 header/footer triplet (1970-01-01 10:00:00:000)
 constexpr std::array<std::uint8_t, 16> kFbxFileId = {
@@ -47,145 +49,8 @@ constexpr std::array<std::uint8_t, 16> kFbxFooterMagic = {
     0xec, 0xe9, 0x0c, 0xe3, 0x75, 0x8f, 0x29, 0x0b
 };
 
-// ============================================================================
-// Math Helpers (Source 1 / FBX Quaternion <-> Matrix <-> Euler XYZ Degrees)
-// ============================================================================
-
-using Mat3 = std::array<std::array<double, 3>, 3>;
-using Mat4 = std::array<std::array<double, 4>, 4>;
-
-Mat3 quatToMat3(const std::array<float, 4>& q) {
-    const double x = static_cast<double>(q[0]);
-    const double y = static_cast<double>(q[1]);
-    const double z = static_cast<double>(q[2]);
-    const double w = static_cast<double>(q[3]);
-
-    const double xx = x * x;
-    const double yy = y * y;
-    const double zz = z * z;
-    const double xy = x * y;
-    const double xz = x * z;
-    const double yz = y * z;
-    const double wx = w * x;
-    const double wy = w * y;
-    const double wz = w * z;
-
-    return {{
-        {1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz),       2.0 * (xz + wy)},
-        {2.0 * (xy + wz),       1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)},
-        {2.0 * (xz - wy),       2.0 * (yz + wx),       1.0 - 2.0 * (xx + yy)},
-    }};
-}
-
-std::array<double, 3> mat3ToEulerXyzDeg(const Mat3& m) {
-    const double sy = std::clamp(-m[2][0], -1.0, 1.0);
-    const double ry = std::asin(sy);
-    double rx = 0.0;
-    double rz = 0.0;
-    if (std::abs(m[2][0]) < 0.999999) {
-        rx = std::atan2(m[2][1], m[2][2]);
-        rz = std::atan2(m[1][0], m[0][0]);
-    } else {
-        rx = std::atan2(-m[1][2], m[1][1]);
-        rz = 0.0;
-    }
-    return {rx * kRadToDeg, ry * kRadToDeg, rz * kRadToDeg};
-}
-
-std::array<double, 3> quatToEulerXyzDeg(const std::array<float, 4>& q) {
-    return mat3ToEulerXyzDeg(quatToMat3(q));
-}
-
-Mat4 mat4FromPosQuat(const std::array<float, 3>& pos, const std::array<float, 4>& q) {
-    const Mat3 m = quatToMat3(q);
-    return {{
-        {m[0][0], m[0][1], m[0][2], static_cast<double>(pos[0])},
-        {m[1][0], m[1][1], m[1][2], static_cast<double>(pos[1])},
-        {m[2][0], m[2][1], m[2][2], static_cast<double>(pos[2])},
-        {0.0,     0.0,     0.0,     1.0},
-    }};
-}
-
-Mat4 mat4Identity() {
-    return {{
-        {1.0, 0.0, 0.0, 0.0},
-        {0.0, 1.0, 0.0, 0.0},
-        {0.0, 0.0, 1.0, 0.0},
-        {0.0, 0.0, 0.0, 1.0},
-    }};
-}
-
-Mat4 mat4Mul(const Mat4& a, const Mat4& b) {
-    Mat4 out{};
-    for (int i = 0; i < 4; ++i) {
-        for (int j = 0; j < 4; ++j) {
-            double s = 0.0;
-            for (int k = 0; k < 4; ++k) {
-                s += a[i][k] * b[k][j];
-            }
-            out[i][j] = s;
-        }
-    }
-    return out;
-}
-
-std::vector<double> mat4ToFbxColMajor(const Mat4& m) {
-    return {
-        m[0][0], m[1][0], m[2][0], m[3][0],
-        m[0][1], m[1][1], m[2][1], m[3][1],
-        m[0][2], m[1][2], m[2][2], m[3][2],
-        m[0][3], m[1][3], m[2][3], m[3][3],
-    };
-}
-
-std::vector<Mat4> computeBoneWorldMatrices(const QVector<ModelBone>& bones) {
-    const int n = static_cast<int>(bones.size());
-    std::vector<Mat4> world(static_cast<std::size_t>(n), mat4Identity());
-    std::vector<std::uint8_t> state(static_cast<std::size_t>(n), 0); // 0=unvisited, 1=visiting, 2=done
-
-    auto compute = [&](auto& self, int idx) -> const Mat4& {
-        if (idx < 0 || idx >= n) {
-            static const Mat4 kIdent = mat4Identity();
-            return kIdent;
-        }
-        const auto u = static_cast<std::size_t>(idx);
-        if (state[u] == 2) {
-            return world[u];
-        }
-        if (state[u] == 1) {
-            // Cycle guard
-            world[u] = mat4FromPosQuat(bones[idx].pos, bones[idx].quat);
-            return world[u];
-        }
-        state[u] = 1;
-        const Mat4 local = mat4FromPosQuat(bones[idx].pos, bones[idx].quat);
-        const int parent = bones[idx].parentIndex;
-        if (parent >= 0 && parent < n && parent != idx) {
-            world[u] = mat4Mul(self(self, parent), local);
-        } else {
-            world[u] = local;
-        }
-        state[u] = 2;
-        return world[u];
-    };
-
-    for (int i = 0; i < n; ++i) {
-        compute(compute, i);
-    }
-    return world;
-}
-
-std::array<double, 3> unwrapEulerDeg(const std::array<double, 3>& prevDeg, const std::array<double, 3>& curDeg) {
-    std::array<double, 3> out = curDeg;
-    for (std::size_t i = 0; i < 3; ++i) {
-        while (out[i] - prevDeg[i] > 180.0) {
-            out[i] -= 360.0;
-        }
-        while (out[i] - prevDeg[i] < -180.0) {
-            out[i] += 360.0;
-        }
-    }
-    return out;
+std::array<double, 3> quatToEulerXyzDegDouble(const std::array<float, 4>& q) noexcept {
+    return Internal::quatToEulerXyzDegD(q);
 }
 
 // ============================================================================
@@ -1490,7 +1355,7 @@ Core::Result<QByteArray> ModelFbxWriter::buildAnimationFbx(
             track = trackByName.value(bone.name, nullptr);
         }
 
-        const auto bindEuler = quatToEulerXyzDeg(bone.quat);
+        const auto bindEuler = quatToEulerXyzDegDouble(bone.quat);
         std::vector<float> txs(static_cast<std::size_t>(nf));
         std::vector<float> tys(static_cast<std::size_t>(nf));
         std::vector<float> tzs(static_cast<std::size_t>(nf));

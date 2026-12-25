@@ -9,31 +9,20 @@
 #include "Domain/Material/TextureProcess/ColorMath.h"
 #include "Domain/Material/TextureProcess/TextureBlur.h"
 
+using Domain::Material::TextureProcess::ColorMath::hslColorMask;
+using Domain::Material::TextureProcess::ColorMath::luminance;
 using Domain::Material::TextureProcess::ColorMath::rgbToHsl;
 using Domain::Material::TextureProcess::ColorMath::sampleRandom;
-using Domain::Material::TextureProcess::ColorMath::smoothStep;
+using Domain::Material::TextureProcess::ColorMath::saturate;
 
 namespace {
 
-// HSL color-sample mask of Blit_Sample.shader (circular hue distance).
 float sampleMask(const Domain::Material::TextureProcess::HeightColorSample& sample,
                  float sampleH, float sampleS, float sampleL, float h, float s, float l)
 {
-    const float hueDistance = std::min(
-        std::min(std::abs(h - sampleH), std::abs((h + 1.0f) - sampleH)),
-        std::abs((h - 1.0f) - sampleH));
-    const float hueDif = 1.0f - hueDistance * 2.0f;
-    const float satDif = 1.0f - std::abs(s - sampleS);
-    const float lumDif = 1.0f - std::abs(l - sampleL);
-
-    const float weightSum = sample.hueWeight + sample.satWeight + sample.lumWeight;
-    if (weightSum <= 0.0f) {
-        return 0.0f;
-    }
-    const float mask = (hueDif * sample.hueWeight + satDif * sample.satWeight
-                           + lumDif * sample.lumWeight)
-        / weightSum;
-    return smoothStep(sample.maskLow, sample.maskHigh, mask);
+    return hslColorMask(h, s, l, sampleH, sampleS, sampleL,
+        sample.hueWeight, sample.satWeight, sample.lumWeight,
+        sample.maskLow, sample.maskHigh);
 }
 
 float remapFinalGain(float uiGain)
@@ -104,7 +93,7 @@ Core::Result<TextureImage> HeightGenerator::generateFromDiffuse(
             if (token.isCancelled()) {
                 return Core::Result<TextureImage>::cancelled();
             }
-            const float lum = std::clamp(r[i] * 0.3f + g[i] * 0.5f + b[i] * 0.2f, 0.0f, 1.0f);
+            const float lum = saturate(luminance(r[i], g[i], b[i]));
 
             float finalHeight = lum;
             float mask1 = 0.0f;

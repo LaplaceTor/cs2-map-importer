@@ -7,6 +7,8 @@
 #include <QFile>
 #include <QDirIterator>
 #include <QDateTime>
+#include <QSet>
+#include <algorithm>
 
 namespace Core::FileSystem {
 
@@ -456,6 +458,103 @@ void FileSystem::writeAll(
     }
 
     AtomicFile::writeAtomic(filePath, data, expectedBaseDir);
+}
+
+QStringList FileSystem::collectFilesByExtension(
+    const QStringList& inputPaths,
+    const QStringList& allowedExtensions,
+    const Core::Async::CancellationToken& token,
+    bool* outCancelled,
+    bool nativeSeparators,
+    bool includeMissingMatchingFiles) {
+    if (outCancelled != nullptr) {
+        *outCancelled = false;
+    }
+
+    QStringList normalizedExts;
+    normalizedExts.reserve(allowedExtensions.size());
+    for (const QString& ext : allowedExtensions) {
+        const QString trimmed = ext.trimmed().toLower();
+        if (trimmed.isEmpty()) {
+            continue;
+        }
+        normalizedExts.append(trimmed.startsWith(QLatin1Char('.')) ? trimmed : (QLatin1Char('.') + trimmed));
+    }
+
+    auto hasAllowedExt = [&](const QString& path) -> bool {
+        if (normalizedExts.isEmpty()) {
+            return true;
+        }
+        const QString lower = path.toLower();
+        for (const QString& ext : normalizedExts) {
+            if (lower.endsWith(ext)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    QStringList results;
+    QSet<QString> seen;
+
+    auto appendFile = [&](const QString& absPath) {
+        const QString cleaned = QDir::cleanPath(absPath);
+        if (cleaned.isEmpty()) {
+            return;
+        }
+        const QString key = cleaned.toLower();
+        if (seen.contains(key)) {
+            return;
+        }
+        seen.insert(key);
+        results.append(nativeSeparators ? QDir::toNativeSeparators(cleaned) : cleaned);
+    };
+
+    for (const QString& raw : inputPaths) {
+        if (token.isCancelled()) {
+            if (outCancelled != nullptr) {
+                *outCancelled = true;
+            }
+            return {};
+        }
+
+        const QString cleaned = QDir::cleanPath(raw.trimmed());
+        if (cleaned.isEmpty()) {
+            continue;
+        }
+
+        const QFileInfo info(cleaned);
+        if (info.isDir()) {
+            QStringList dirFiles;
+            QDirIterator it(info.absoluteFilePath(), QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                if (token.isCancelled()) {
+                    if (outCancelled != nullptr) {
+                        *outCancelled = true;
+                    }
+                    return {};
+                }
+                const QString filePath = it.next();
+                if (hasAllowedExt(filePath)) {
+                    dirFiles.append(filePath);
+                }
+            }
+            std::sort(dirFiles.begin(), dirFiles.end(), [](const QString& a, const QString& b) {
+                return a.compare(b, Qt::CaseInsensitive) < 0;
+            });
+            for (const QString& filePath : dirFiles) {
+                appendFile(filePath);
+            }
+        } else if (info.isFile()) {
+            if (hasAllowedExt(cleaned)) {
+                appendFile(info.absoluteFilePath());
+            }
+        } else if (includeMissingMatchingFiles && hasAllowedExt(cleaned)) {
+            appendFile(cleaned);
+        }
+    }
+
+    return results;
 }
 
 } // namespace Core::FileSystem

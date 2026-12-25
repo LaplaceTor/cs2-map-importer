@@ -11,6 +11,8 @@ qt_add_qml_module(cs2importer_qml
         components/StyledCheckBox.qml
         components/LogTaskCard.qml
         components/SourceFileListBox.qml
+        components/OptionsGroupBox.qml
+        components/ImportActionBar.qml
         tabs/MapTab.qml
         tabs/ModelTab.qml
         tabs/ParticleTab.qml

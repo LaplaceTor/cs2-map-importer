@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 
+#include "Domain/Material/TextureProcess/ColorMath.h"
 #include "Domain/Material/TextureProcess/TextureBlur.h"
 
 namespace {
@@ -20,9 +21,9 @@ float wrappedHeightAt(const Domain::Material::TextureImage& height, int x, int y
 float luminanceAt(const Domain::Material::TextureImage& color, int x, int y)
 {
     if (color.channelCount() >= 3) {
-        return std::clamp(
-            color.at(0, x, y) * 0.3f + color.at(1, x, y) * 0.5f + color.at(2, x, y) * 0.2f, 0.0f,
-            1.0f);
+        return Domain::Material::TextureProcess::ColorMath::saturate(
+            Domain::Material::TextureProcess::ColorMath::luminance(
+                color.at(0, x, y), color.at(1, x, y), color.at(2, x, y)));
     }
     return color.at(0, x, y);
 }
@@ -72,23 +73,15 @@ Core::Result<TextureImage> NormalGenerator::generateFromHeight(
         }
 
         // Cascade of slope blurs: H/V at spread 1.0, then H/V at spread 3.0.
-        auto blurPass = [&](const TextureImage& source,
-                            float spread) -> Core::Result<TextureImage> {
-            auto horizontal = TextureBlur::blurAxis(source, TextureBlur::Axis::Horizontal,
-                params.slopeBlurSamples, spread, 1.0f, token, {});
-            if (horizontal.isFailure()) {
-                return horizontal;
-            }
-            return TextureBlur::blurAxis(horizontal.value(), TextureBlur::Axis::Vertical,
-                params.slopeBlurSamples, spread, 1.0f, token, {});
-        };
-        auto firstPass = blurPass(shapeOriginal, 1.0f);
-        if (firstPass.isFailure()) {
-            return Core::Result<TextureImage>::failure(firstPass.error());
+        auto firstPass = TextureBlur::blurSeparable(
+            shapeOriginal, params.slopeBlurSamples, 1.0f, 1.0f, token, {});
+        if (!firstPass.isSuccess()) {
+            return firstPass;
         }
-        auto secondPass = blurPass(firstPass.value(), 3.0f);
-        if (secondPass.isFailure()) {
-            return Core::Result<TextureImage>::failure(secondPass.error());
+        auto secondPass = TextureBlur::blurSeparable(
+            firstPass.value(), params.slopeBlurSamples, 3.0f, 1.0f, token, {});
+        if (!secondPass.isSuccess()) {
+            return secondPass;
         }
         shapeBlur = std::move(secondPass.value());
     }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Core/Binary/BinaryReader.h"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -672,179 +674,9 @@ struct AlphanumComparator {
     }
 };
 
-class BinarySpanReader {
+class BinarySpanReader : public Core::Binary::BinarySpanReader {
 public:
-    explicit BinarySpanReader(std::span<const std::byte> data, bool bigEndian = false) noexcept
-        : m_data(data), m_bigEndian(bigEndian) {}
-
-    std::size_t position() const noexcept { return m_pos; }
-
-    bool setPosition(std::size_t pos) noexcept {
-        if (m_hasError) {
-            return false;
-        }
-        if (pos > m_data.size()) {
-            fail(QStringLiteral("BinarySpanReader::setPosition out of bounds"));
-            m_pos = m_data.size();
-            return false;
-        }
-        m_pos = pos;
-        return true;
-    }
-
-    bool seek(std::ptrdiff_t offset) noexcept {
-        if (m_hasError) {
-            return false;
-        }
-        if (offset < 0) {
-            const auto absOffset = static_cast<std::size_t>(-(offset + 1)) + 1U;
-            if (absOffset > m_pos) {
-                fail(QStringLiteral("BinarySpanReader::seek out of bounds"));
-                m_pos = m_data.size();
-                return false;
-            }
-            m_pos -= absOffset;
-            return true;
-        }
-        const auto posOffset = static_cast<std::size_t>(offset);
-        if (posOffset > remaining()) {
-            fail(QStringLiteral("BinarySpanReader::seek out of bounds"));
-            m_pos = m_data.size();
-            return false;
-        }
-        m_pos += posOffset;
-        return true;
-    }
-
-    std::size_t remaining() const noexcept { return m_data.size() - m_pos; }
-    bool hasRemaining() const noexcept { return !m_hasError && m_pos < m_data.size(); }
-    std::size_t size() const noexcept { return m_data.size(); }
-    bool isBigEndian() const noexcept { return m_bigEndian; }
-    void setBigEndian(bool bigEndian) noexcept { m_bigEndian = bigEndian; }
-
-    bool hasError() const noexcept { return m_hasError; }
-    const QString& errorMessage() const noexcept { return m_errorMessage; }
-    void clearError() noexcept {
-        m_hasError = false;
-        m_errorMessage.clear();
-    }
-
-    std::int8_t readInt8() noexcept {
-        return static_cast<std::int8_t>(readUInt8());
-    }
-
-    std::uint8_t readUInt8() noexcept {
-        if (!ensureAvailable(1)) {
-            return 0;
-        }
-        return std::to_integer<std::uint8_t>(m_data[m_pos++]);
-    }
-
-    std::int16_t readInt16() noexcept {
-        return static_cast<std::int16_t>(readUInt16());
-    }
-
-    std::uint16_t readUInt16() noexcept {
-        if (!ensureAvailable(2)) {
-            return 0;
-        }
-        const std::uint16_t b0 = std::to_integer<std::uint16_t>(m_data[m_pos]);
-        const std::uint16_t b1 = std::to_integer<std::uint16_t>(m_data[m_pos + 1]);
-        m_pos += 2;
-        if (m_bigEndian) {
-            return static_cast<std::uint16_t>((b0 << 8) | b1);
-        }
-        return static_cast<std::uint16_t>(b0 | (b1 << 8));
-    }
-
-    std::int32_t readInt32() noexcept {
-        return static_cast<std::int32_t>(readUInt32());
-    }
-
-    std::uint32_t readUInt32() noexcept {
-        if (!ensureAvailable(4)) {
-            return 0;
-        }
-        const std::uint32_t b0 = std::to_integer<std::uint32_t>(m_data[m_pos]);
-        const std::uint32_t b1 = std::to_integer<std::uint32_t>(m_data[m_pos + 1]);
-        const std::uint32_t b2 = std::to_integer<std::uint32_t>(m_data[m_pos + 2]);
-        const std::uint32_t b3 = std::to_integer<std::uint32_t>(m_data[m_pos + 3]);
-        m_pos += 4;
-        if (m_bigEndian) {
-            return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
-        }
-        return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
-    }
-
-    std::int64_t readInt64() noexcept {
-        return static_cast<std::int64_t>(readUInt64());
-    }
-
-    std::uint64_t readUInt64() noexcept {
-        if (!ensureAvailable(8)) {
-            return 0;
-        }
-        std::uint64_t val = 0;
-        if (m_bigEndian) {
-            for (std::size_t i = 0; i < 8; ++i) {
-                val = (val << 8) | std::to_integer<std::uint64_t>(m_data[m_pos + i]);
-            }
-        } else {
-            for (std::size_t i = 0; i < 8; ++i) {
-                val |= std::to_integer<std::uint64_t>(m_data[m_pos + i]) << (i * 8);
-            }
-        }
-        m_pos += 8;
-        return val;
-    }
-
-    float readFloat() noexcept {
-        if (!ensureAvailable(4)) {
-            return 0.0f;
-        }
-        return std::bit_cast<float>(readUInt32());
-    }
-
-    std::span<const std::byte> readBytes(std::size_t count) noexcept {
-        if (!ensureAvailable(count)) {
-            return {};
-        }
-        auto slice = m_data.subspan(m_pos, count);
-        m_pos += count;
-        return slice;
-    }
-
-    QString readStringFixed(std::size_t length) {
-        auto bytes = readBytes(length);
-        if (bytes.empty()) {
-            return {};
-        }
-        std::size_t len = 0;
-        while (len < bytes.size() && bytes[len] != std::byte{0}) {
-            ++len;
-        }
-        return QString::fromUtf8(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(len));
-    }
-
-    QString readStringNullTerminated(std::size_t maxLen = 4096) {
-        if (m_hasError) {
-            return {};
-        }
-        const std::size_t avail = remaining();
-        const std::size_t limit = std::min(avail, maxLen);
-        std::size_t len = 0;
-        while (len < limit && m_data[m_pos + len] != std::byte{0}) {
-            ++len;
-        }
-        const QString result = QString::fromUtf8(
-            reinterpret_cast<const char*>(m_data.data() + m_pos),
-            static_cast<qsizetype>(len));
-        m_pos += len;
-        if (len < limit && m_pos < m_data.size() && m_data[m_pos] == std::byte{0}) {
-            ++m_pos;
-        }
-        return result;
-    }
+    using Core::Binary::BinarySpanReader::BinarySpanReader;
 
     Vector3f readVector3f() noexcept {
         if (!ensureAvailable(12)) {
@@ -876,32 +708,6 @@ public:
         const float w = readFloat();
         return Vector4f{x, y, z, w};
     }
-
-private:
-    void fail(const QString& message) noexcept {
-        if (!m_hasError) {
-            m_hasError = true;
-            m_errorMessage = message;
-        }
-    }
-
-    bool ensureAvailable(std::size_t count) noexcept {
-        if (m_hasError) {
-            return false;
-        }
-        if (count > remaining()) {
-            fail(QStringLiteral("BinarySpanReader: unexpected end of buffer"));
-            m_pos = m_data.size();
-            return false;
-        }
-        return true;
-    }
-
-    std::span<const std::byte> m_data;
-    std::size_t m_pos = 0;
-    bool m_bigEndian = false;
-    bool m_hasError = false;
-    QString m_errorMessage;
 };
 
 } // namespace Domain::Bsp::Internal

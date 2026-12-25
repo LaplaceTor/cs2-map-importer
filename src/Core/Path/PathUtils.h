@@ -41,6 +41,21 @@ public:
     }
 
     /**
+     * @brief Normalizes a filesystem directory root path with forward slashes and no trailing slash
+     *        (except Windows drive roots such as "C:/").
+     */
+    static QString normalizeSearchRoot(const QString& path) {
+        QString norm = normalize(path);
+        while (norm.size() > 1 && norm.endsWith(QLatin1Char('/'))) {
+            if (norm.size() == 3 && norm[1] == QLatin1Char(':')) {
+                break;
+            }
+            norm.chop(1);
+        }
+        return norm;
+    }
+
+    /**
      * @brief Sanitizes a filename by replacing illegal host filesystem characters (< > : " / \ | ? * and control chars).
      */
     static QString sanitizeFilename(const QString& filename, const QString& replacement = QStringLiteral("_")) {
@@ -58,6 +73,15 @@ public:
             }
         }
         return result;
+    }
+
+    /**
+     * @brief Sanitizes a filename/identifier stem, replacing whitespace with '_' and falling back when empty.
+     */
+    static QString sanitizeIdentifier(const QString& raw, const QString& fallback = QStringLiteral("unnamed")) {
+        QString s = sanitizeFilename(raw.trimmed(), QStringLiteral("_"));
+        s.replace(QLatin1Char(' '), QLatin1Char('_'));
+        return s.isEmpty() ? fallback : s;
     }
 };
 

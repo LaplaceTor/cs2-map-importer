@@ -11,8 +11,10 @@
 #include "Core/Error/ExecutionGuard.h"
 #include "Application/Async/AsyncTaskRunner.h"
 #include "Application/Common/ImportPrerequisiteService.h"
+#include "Application/Common/Internal/ImportServiceHelpers.h"
 #include "Application/Environment/GameEnvironmentService.h"
 #include "Application/Package/VpkIndexService.h"
+#include "Domain/Asset/AssetPath.h"
 #include "Domain/Map/MapAssetScanner.h"
 #include "Workflow/Particle/ParticleImportWorkflow.h"
 #include "Workflow/Particle/ParticleImportOptions.h"
@@ -24,52 +26,23 @@ namespace Application::Particle {
 
 namespace {
 
+using Common::Internal::cleanLocalPathList;
+using Common::Internal::resolveSearchTargets;
+using Common::Internal::runMapBatchScan;
+
 bool isRelativePcfEntry(const QString& raw, QString& outNormalized)
 {
-    QString s = raw.trimmed();
-    if (s.isEmpty() || s.startsWith(QLatin1String("//")) || s.startsWith(QLatin1String("\\\\"))) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty() || trimmed.startsWith(QLatin1String("//")) || trimmed.startsWith(QLatin1String("\\\\"))
+        || QFileInfo(trimmed).isAbsolute() || !trimmed.endsWith(QLatin1String(".pcf"), Qt::CaseInsensitive)) {
         return false;
     }
-    if (QFileInfo(s).isAbsolute()) {
+    const QString normalized = Domain::Asset::AssetPath::normalizeAssetRelativePath(trimmed, u"particles/", u".pcf");
+    if (normalized.isEmpty()) {
         return false;
     }
-    s.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    while (s.startsWith(QLatin1String("./"))) {
-        s.remove(0, 2);
-    }
-    while (s.startsWith(QLatin1Char('/'))) {
-        s.remove(0, 1);
-    }
-    if (s.isEmpty() || s.contains(QLatin1Char(':')) || s.contains(QLatin1String(".."))) {
-        return false;
-    }
-    if (!s.endsWith(QLatin1String(".pcf"), Qt::CaseInsensitive)) {
-        return false;
-    }
-    if (!s.startsWith(QLatin1String("particles/"), Qt::CaseInsensitive)) {
-        s.prepend(QLatin1String("particles/"));
-    }
-    outNormalized = s.toLower();
+    outNormalized = normalized;
     return true;
-}
-
-QStringList cleanLocalPathList(const QStringList& rawPaths)
-{
-    QStringList out;
-    QSet<QString> seen;
-    out.reserve(rawPaths.size());
-    for (const QString& raw : rawPaths) {
-        const QString cleaned = Environment::GameEnvironmentService::cleanPath(raw);
-        if (cleaned.isEmpty()) {
-            continue;
-        }
-        const QString key = QDir::cleanPath(cleaned).toLower();
-        if (!seen.contains(key)) {
-            seen.insert(key);
-            out.append(cleaned);
-        }
-    }
-    return out;
 }
 
 Workflow::Particle::ParticleImportOptions toWorkflowOptions(
@@ -83,6 +56,10 @@ Workflow::Particle::ParticleImportOptions toWorkflowOptions(
     options.s1GameInfoDir = Core::Path::FilesystemPath(base.s1GameInfoDir);
     options.cs2BaseDir = Core::Path::FilesystemPath(base.cs2BaseDir);
     options.addonName = base.addonName;
+    options.destContentDir = base.destContentDir;
+    if (!base.source1GameDir.isEmpty()) {
+        options.searchTargets = resolveSearchTargets(base);
+    }
     options.sourcePcfPaths = pcfPaths;
     options.pcfRelativePaths = relativePcfPaths;
     options.allowDepthBlend = request.allowDepthBlend;
@@ -158,13 +135,7 @@ Core::Result<ParticleImportResult> executeImportInternal(
 
     auto prereqResult = prereqService->prepare(request, context);
     if (!prereqResult.isSuccess()) {
-        if (prereqResult.isCancelled()) {
-            return Core::Result<ParticleImportResult>::cancelled(prereqResult.message());
-        }
-        if (prereqResult.isSkipped()) {
-            return Core::Result<ParticleImportResult>::skipped(prereqResult.message());
-        }
-        return Core::Result<ParticleImportResult>::failure(prereqResult.error(), prereqResult.message());
+        return prereqResult.propagateNonSuccess<ParticleImportResult>();
     }
 
     const auto& base = prereqResult.value();
@@ -275,323 +246,126 @@ Async::TaskHandle ParticleImportService::importParticlesAsync(
     const ParticleImportRequest& request,
     std::function<void(const Core::Result<ParticleImportResult>&)> callback)
 {
-    // 1. Safe shared ownership check BEFORE modifying any state or counters:
-    // If the instance is not managed by std::shared_ptr, weak_from_this().lock()
-    // returns nullptr without throwing std::bad_weak_ptr.
-    auto self = weak_from_this().lock();
-    if (!self) {
-        if (callback) {
-            callback(Core::Result<ParticleImportResult>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                QCoreApplication::translate("ParticleImportService", "ParticleImportService instance must be managed by std::shared_ptr to start async operations")));
-        }
-        return Async::TaskHandle{};
-    }
-
-    // 2. Reject overlapping imports atomically: a second concurrent import would
-    // overwrite m_activeTaskHandle and become uncancellable.
-    if (m_activeImportsCount.fetch_add(1, std::memory_order_relaxed) != 0) {
-        m_activeImportsCount.fetch_sub(1, std::memory_order_relaxed);
-        if (callback) {
-            callback(Core::Result<ParticleImportResult>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                QCoreApplication::translate("ParticleImportService", "Another import operation is already in progress")));
-        }
-        return Async::TaskHandle{};
-    }
-    emit isImportingChanged(true);
-
-    // RAII scope guard ensures m_activeImportsCount and isImportingChanged state roll back
-    // if an exception is thrown before the task is successfully dispatched.
-    auto launchGuard = qScopeGuard([&]() {
-        if (m_activeImportsCount.fetch_sub(1, std::memory_order_relaxed) == 1) {
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_activeTaskHandle = Async::TaskHandle{};
+    return m_importSlot.launch<ParticleImportResult>(
+        this,
+        QCoreApplication::translate("ParticleImportService", "ParticleImportService instance must be managed by std::shared_ptr to start async operations"),
+        QCoreApplication::translate("ParticleImportService", "Another import operation is already in progress"),
+        QCoreApplication::translate("ParticleImportService", "Failed to start async import task"),
+        [](ParticleImportService& svc, bool busy) { emit svc.isImportingChanged(busy); },
+        [request](const std::shared_ptr<ParticleImportService>& self, auto completionCallback) {
+            QString pcfBaseName;
+            QString taskName;
+            if (request.sourcePcfPaths.size() == 1) {
+                const QString p = Environment::GameEnvironmentService::cleanPath(request.sourcePcfPaths.first());
+                const QString pcfFileName = p.isEmpty() ? QStringLiteral("PCF") : QFileInfo(p).fileName();
+                pcfBaseName = p.isEmpty() ? QStringLiteral("pcf") : QFileInfo(p).completeBaseName();
+                taskName = QCoreApplication::translate("ParticleImportService", "Import Particle: %1").arg(pcfFileName);
+            } else {
+                pcfBaseName = QStringLiteral("particles_batch");
+                taskName = QCoreApplication::translate("ParticleImportService", "Import Particles (%1 files)")
+                    .arg(request.sourcePcfPaths.size());
             }
-            emit isImportingChanged(false);
-        }
-    });
 
-    try {
-        QString pcfBaseName;
-        QString taskName;
-        if (request.sourcePcfPaths.size() == 1) {
-            const QString p = Environment::GameEnvironmentService::cleanPath(request.sourcePcfPaths.first());
-            const QString pcfFileName = p.isEmpty() ? QStringLiteral("PCF") : QFileInfo(p).fileName();
-            pcfBaseName = p.isEmpty() ? QStringLiteral("pcf") : QFileInfo(p).completeBaseName();
-            taskName = QCoreApplication::translate("ParticleImportService", "Import Particle: %1").arg(pcfFileName);
-        } else {
-            pcfBaseName = QStringLiteral("particles_batch");
-            taskName = QCoreApplication::translate("ParticleImportService", "Import Particles (%1 files)")
-                .arg(request.sourcePcfPaths.size());
-        }
-
-        auto worker = [self, request](std::shared_ptr<Core::Logging::TaskLoggingContext> taskCtx,
-                                      Core::Async::CancellationToken token) -> Core::Result<ParticleImportResult> {
-            Workflow::Common::ImportContext ctx(taskCtx.get(), std::move(token));
-            std::shared_ptr<Common::ImportPrerequisiteService> prereq;
-            WorkflowRunner runner;
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                prereq = self->m_prerequisiteService;
-                runner = self->m_workflowRunner;
-            }
-            return executeImportInternal(prereq, runner, request, ctx);
-        };
-
-        auto completionCallback = [self, cb = callback](const Core::Result<ParticleImportResult>& result) {
-            if (self->m_activeImportsCount.fetch_sub(1, std::memory_order_relaxed) == 1) {
+            auto worker = [self, request](std::shared_ptr<Core::Logging::TaskLoggingContext> taskCtx,
+                                          Core::Async::CancellationToken token) -> Core::Result<ParticleImportResult> {
+                Workflow::Common::ImportContext ctx(taskCtx.get(), std::move(token));
+                std::shared_ptr<Common::ImportPrerequisiteService> prereq;
+                WorkflowRunner runner;
                 {
                     std::lock_guard<std::mutex> lock(self->m_mutex);
-                    self->m_activeTaskHandle = Async::TaskHandle{};
+                    prereq = self->m_prerequisiteService;
+                    runner = self->m_workflowRunner;
                 }
-                emit self->isImportingChanged(false);
-            }
-            if (cb) {
-                cb(result);
-            }
-        };
+                return executeImportInternal(prereq, runner, request, ctx);
+            };
 
-        Async::TaskHandle handle = Async::AsyncTaskRunner::runWorkflowTask<ParticleImportResult>(
-            taskName,
-            pcfBaseName,
-            self.get(),
-            std::move(worker),
-            std::move(completionCallback),
-            QThreadPool::globalInstance());
-
-        // Successfully dispatched into AsyncTaskRunner. AsyncTaskRunner now guarantees completionCallback
-        // invocation (even if task context creation fails), so dismiss the launch guard.
-        launchGuard.dismiss();
-
-        if (handle.isValid()) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_activeTaskHandle = handle;
-        }
-
-        return handle;
-    } catch (const std::exception& ex) {
-        // launchGuard automatically rolls back state upon unwinding
-        if (callback) {
-            callback(Core::Result<ParticleImportResult>::failure(
-                Core::Error::ErrorCode::OperationFailed,
-                QCoreApplication::translate("ParticleImportService", "Failed to start async import task: %1")
-                    .arg(QString::fromUtf8(ex.what()))));
-        }
-        return Async::TaskHandle{};
-    } catch (...) {
-        // launchGuard automatically rolls back state upon unwinding
-        if (callback) {
-            callback(Core::Result<ParticleImportResult>::failure(
-                Core::Error::ErrorCode::Unknown,
-                QCoreApplication::translate("ParticleImportService", "Failed to start async import task due to an unknown exception")));
-        }
-        return Async::TaskHandle{};
-    }
+            return Async::AsyncTaskRunner::runWorkflowTask<ParticleImportResult>(
+                taskName,
+                pcfBaseName,
+                self.get(),
+                std::move(worker),
+                std::move(completionCallback),
+                QThreadPool::globalInstance());
+        },
+        std::move(callback));
 }
 
 void ParticleImportService::cancelCurrentImport()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_activeTaskHandle.isValid()) {
-        m_activeTaskHandle.cancel();
-    }
+    m_importSlot.cancel();
 }
 
 void ParticleImportService::cancelCurrentMapScan()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_activeScanHandle.isValid()) {
-        m_activeScanHandle.cancel();
-    }
+    m_mapScanSlot.cancel();
 }
 
 bool ParticleImportService::isImporting() const
 {
-    return m_activeImportsCount.load(std::memory_order_relaxed) > 0;
+    return m_importSlot.isActive();
 }
 
 bool ParticleImportService::isScanningMap() const noexcept
 {
-    return m_isScanningMap.load(std::memory_order_acquire);
+    return m_mapScanSlot.isActive();
 }
 
 Async::TaskHandle ParticleImportService::scanMapParticlesAsync(
     const MapParticleScanRequest& request,
     MapScanCallback callback)
 {
-    auto self = weak_from_this().lock();
-    if (!self) {
-        if (callback) {
-            callback(Core::Result<MapParticleScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                QCoreApplication::translate("ParticleImportService", "ParticleImportService instance must be managed by std::shared_ptr to start async operations")));
-        }
-        return Async::TaskHandle{};
-    }
+    return m_mapScanSlot.launch<MapParticleScanResultDTO>(
+        this,
+        QCoreApplication::translate("ParticleImportService", "ParticleImportService instance must be managed by std::shared_ptr to start async operations"),
+        QCoreApplication::translate("ParticleImportService", "Another map particle scan is already in progress"),
+        QCoreApplication::translate("ParticleImportService", "Failed to start map particle scan"),
+        [](ParticleImportService& svc, bool busy) { emit svc.isScanningMapChanged(busy); },
+        [request](const std::shared_ptr<ParticleImportService>& self, auto completionCallback) {
+            const QStringList cleanedMapPaths = cleanLocalPathList(request.mapPaths);
 
-    bool expected = false;
-    if (!m_isScanningMap.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-        if (callback) {
-            callback(Core::Result<MapParticleScanResultDTO>::failure(
-                Core::Error::ErrorCode::InvalidState,
-                QCoreApplication::translate("ParticleImportService", "Another map particle scan is already in progress")));
-        }
-        return Async::TaskHandle{};
-    }
+            auto worker = [cleanedMapPaths](
+                              const Async::SystemTaskLog& sysLog,
+                              Core::Async::CancellationToken token) -> Core::Result<MapParticleScanResultDTO> {
+                Domain::Map::MapParticleScanOptions scanOpts;
+                scanOpts.token = token;
 
-    QMetaObject::invokeMethod(
-        self.get(),
-        [self]() { emit self->isScanningMapChanged(true); },
-        Qt::QueuedConnection);
+                QSet<QString> seenPcfs;
+                auto res = runMapBatchScan<MapParticleScanResultDTO>(
+                    cleanedMapPaths,
+                    QCoreApplication::translate("ParticleImportService", "No BSP map files were specified"),
+                    QCoreApplication::translate("ParticleImportService", "Map particle scan was cancelled"),
+                    QCoreApplication::translate("ParticleImportService", "Failed to scan selected BSP map files"),
+                    sysLog,
+                    token,
+                    [&](const Core::Path::FilesystemPath& mapPath) {
+                        return Domain::Map::MapAssetScanner::scanBspParticles(mapPath, scanOpts);
+                    },
+                    [&](const Domain::Map::MapParticleScanResult& single, MapParticleScanResultDTO& dto) {
+                        for (const QString& pcf : single.pcfRelativePaths) {
+                            if (!seenPcfs.contains(pcf)) {
+                                seenPcfs.insert(pcf);
+                                dto.pcfRelativePaths.append(pcf);
+                            }
+                        }
+                    });
+                if (res.isSuccess()) {
+                    const auto& dto = res.value();
+                    sysLog.info(QStringLiteral("Scanned %1 BSP map(s): %2 PCF(s), %3 BSP pack(s)")
+                        .arg(dto.scannedMapCount)
+                        .arg(dto.pcfRelativePaths.size())
+                        .arg(dto.extraPackArchives.size()));
+                }
+                return res;
+            };
 
-    auto launchGuard = qScopeGuard([self]() {
-        if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
-            {
-                std::lock_guard<std::mutex> lock(self->m_mutex);
-                self->m_activeScanHandle = Async::TaskHandle{};
-            }
-            QMetaObject::invokeMethod(
+            return Async::AsyncTaskRunner::runSystemTask<MapParticleScanResultDTO>(
+                QStringLiteral("Scan Map Particles"),
                 self.get(),
-                [self]() { emit self->isScanningMapChanged(false); },
-                Qt::QueuedConnection);
-        }
-    });
-
-    try {
-        const QStringList cleanedMapPaths = cleanLocalPathList(request.mapPaths);
-
-        auto worker = [cleanedMapPaths](
-                          const Async::SystemTaskLog& sysLog,
-                          Core::Async::CancellationToken token) -> Core::Result<MapParticleScanResultDTO> {
-            if (cleanedMapPaths.isEmpty()) {
-                return Core::Result<MapParticleScanResultDTO>::failure(
-                    Core::Error::ErrorCode::InvalidArgument,
-                    QCoreApplication::translate("ParticleImportService", "No BSP map files were specified"));
-            }
-
-            Domain::Map::MapParticleScanOptions scanOpts;
-            scanOpts.token = token;
-
-            MapParticleScanResultDTO dto;
-            QSet<QString> seenPcfs;
-            QSet<QString> seenPacks;
-            QString firstErrorMsg;
-            Core::Error::Error firstError;
-
-            for (const QString& mapPath : cleanedMapPaths) {
-                if (token.isCancelled()) {
-                    return Core::Result<MapParticleScanResultDTO>::cancelled(
-                        QCoreApplication::translate("ParticleImportService", "Map particle scan was cancelled"));
-                }
-
-                auto scanRes = Domain::Map::MapAssetScanner::scanBspParticles(
-                    Core::Path::FilesystemPath(mapPath),
-                    scanOpts);
-                if (scanRes.isCancelled()) {
-                    return Core::Result<MapParticleScanResultDTO>::cancelled(scanRes.message());
-                }
-                if (scanRes.isFailure()) {
-                    const QString warn = QCoreApplication::translate("ParticleImportService", "Failed to scan BSP '%1': %2")
-                        .arg(mapPath, scanRes.message());
-                    sysLog.warning(warn);
-                    dto.warnings.append(warn);
-                    if (firstErrorMsg.isEmpty()) {
-                        firstErrorMsg = scanRes.message();
-                        firstError = scanRes.error();
-                    }
-                    continue;
-                }
-
-                const auto& single = scanRes.value();
-                dto.scannedMapCount += 1;
-                for (const QString& pcf : single.pcfRelativePaths) {
-                    if (!seenPcfs.contains(pcf)) {
-                        seenPcfs.insert(pcf);
-                        dto.pcfRelativePaths.append(pcf);
-                    }
-                }
-                for (const QString& w : single.warnings) {
-                    dto.warnings.append(w);
-                    sysLog.warning(w);
-                }
-                if (single.isBsp) {
-                    const QString packKey = mapPath.toLower();
-                    if (!seenPacks.contains(packKey)) {
-                        seenPacks.insert(packKey);
-                        dto.extraPackArchives.append(mapPath);
-                    }
-                }
-            }
-
-            if (dto.scannedMapCount == 0) {
-                return Core::Result<MapParticleScanResultDTO>::failure(
-                    firstError.isSuccess()
-                        ? Core::Error::Error(Core::Error::ErrorCode::OperationFailed, firstErrorMsg)
-                        : firstError,
-                    firstErrorMsg.isEmpty()
-                        ? QCoreApplication::translate("ParticleImportService", "Failed to scan selected BSP map files")
-                        : firstErrorMsg);
-            }
-
-            sysLog.info(QStringLiteral("Scanned %1 BSP map(s): %2 PCF(s), %3 BSP pack(s)")
-                .arg(dto.scannedMapCount)
-                .arg(dto.pcfRelativePaths.size())
-                .arg(dto.extraPackArchives.size()));
-
-            return Core::Result<MapParticleScanResultDTO>::success(std::move(dto));
-        };
-
-        auto completionCallback = [self, cb = std::move(callback)](
-                                      const Core::Result<MapParticleScanResultDTO>& result) {
-            if (self->m_isScanningMap.exchange(false, std::memory_order_acq_rel)) {
-                {
-                    std::lock_guard<std::mutex> lock(self->m_mutex);
-                    self->m_activeScanHandle = Async::TaskHandle{};
-                }
-                QMetaObject::invokeMethod(
-                    self.get(),
-                    [self]() { emit self->isScanningMapChanged(false); },
-                    Qt::QueuedConnection);
-            }
-            if (cb) {
-                cb(result);
-            }
-        };
-
-        Async::TaskHandle handle = Async::AsyncTaskRunner::runSystemTask<MapParticleScanResultDTO>(
-            QStringLiteral("Scan Map Particles"),
-            self.get(),
-            std::move(worker),
-            std::move(completionCallback),
-            QThreadPool::globalInstance());
-
-        launchGuard.dismiss();
-
-        if (handle.isValid()) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_isScanningMap.load(std::memory_order_acquire)) {
-                m_activeScanHandle = handle;
-            }
-        }
-        return handle;
-    } catch (const std::exception& ex) {
-        if (callback) {
-            callback(Core::Result<MapParticleScanResultDTO>::failure(
-                Core::Error::ErrorCode::OperationFailed,
-                QCoreApplication::translate("ParticleImportService", "Failed to start map particle scan: %1")
-                    .arg(QString::fromUtf8(ex.what()))));
-        }
-        return Async::TaskHandle{};
-    } catch (...) {
-        if (callback) {
-            callback(Core::Result<MapParticleScanResultDTO>::failure(
-                Core::Error::ErrorCode::Unknown,
-                QCoreApplication::translate("ParticleImportService", "Failed to start map particle scan due to an unknown exception")));
-        }
-        return Async::TaskHandle{};
-    }
+                std::move(worker),
+                std::move(completionCallback),
+                QThreadPool::globalInstance());
+        },
+        std::move(callback));
 }
 
 void ParticleImportService::setWorkflowRunner(WorkflowRunner runner)

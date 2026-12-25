@@ -10,6 +10,7 @@
 
 #include "Core/Async/CancellationToken.h"
 #include "Core/Result/Result.h"
+#include "Domain/Material/ColorSpace.h"
 
 namespace Domain::Material {
 
@@ -22,27 +23,6 @@ enum class TextureChannel : int {
     Blue = 2,
     Alpha = 3,
     Luminance = 4,
-};
-
-/**
- * @brief Self-contained 2D UV transform matching Source 1 VMT texture transforms
- *        (center, scale, rotate in degrees, translate).
- */
-struct UvTransform2D {
-    std::array<float, 2> center = {0.5f, 0.5f};
-    std::array<float, 2> scale = {1.0f, 1.0f};
-    float rotateDeg = 0.0f;
-    std::array<float, 2> translate = {0.0f, 0.0f};
-
-    [[nodiscard]] bool isIdentity() const noexcept
-    {
-        constexpr float kEps = 1e-5f;
-        return std::abs(scale[0] - 1.0f) <= kEps
-            && std::abs(scale[1] - 1.0f) <= kEps
-            && std::abs(rotateDeg) <= kEps
-            && std::abs(translate[0]) <= kEps
-            && std::abs(translate[1]) <= kEps;
-    }
 };
 
 /**

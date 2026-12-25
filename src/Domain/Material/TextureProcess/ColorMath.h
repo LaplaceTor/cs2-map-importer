@@ -71,6 +71,27 @@ inline float smoothStep(float low, float high, float value)
     return t * t * (3.0f - 2.0f * t);
 }
 
+/// Circular-hue weighted HSL similarity mask passed through smoothStep.
+inline float hslColorMask(float h, float s, float l,
+                          float sampleH, float sampleS, float sampleL,
+                          float hueWeight, float satWeight, float lumWeight,
+                          float maskLow, float maskHigh)
+{
+    const float hueDistance = std::min(
+        std::min(std::abs(h - sampleH), std::abs((h + 1.0f) - sampleH)),
+        std::abs((h - 1.0f) - sampleH));
+    const float hueDif = 1.0f - hueDistance * 2.0f;
+    const float satDif = 1.0f - std::abs(s - sampleS);
+    const float lumDif = 1.0f - std::abs(l - sampleL);
+
+    const float weightSum = hueWeight + satWeight + lumWeight;
+    if (weightSum <= 0.0f) {
+        return 0.0f;
+    }
+    const float mask = (hueDif * hueWeight + satDif * satWeight + lumDif * lumWeight) / weightSum;
+    return smoothStep(maskLow, maskHigh, mask);
+}
+
 /// HueToRGB helper of HSLToRGB (Photoshop.cginc).
 inline float hueToRgb(float f1, float f2, float hue)
 {

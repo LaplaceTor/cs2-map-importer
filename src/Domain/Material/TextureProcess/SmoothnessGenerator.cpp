@@ -8,6 +8,7 @@
 #include "Domain/Material/TextureProcess/ColorMath.h"
 #include "Domain/Material/TextureProcess/TextureBlur.h"
 
+using Domain::Material::TextureProcess::ColorMath::hslColorMask;
 using Domain::Material::TextureProcess::ColorMath::luminance;
 using Domain::Material::TextureProcess::ColorMath::rgbToHsl;
 using Domain::Material::TextureProcess::ColorMath::saturate;
@@ -15,44 +16,20 @@ using Domain::Material::TextureProcess::ColorMath::smoothStep;
 
 namespace {
 
-// HSL sample mask of Blit_Smoothness.shader (circular hue distance).
 float sampleMask(const Domain::Material::TextureProcess::SmoothnessColorSample& sample,
                  float sampleH, float sampleS, float sampleL, float h, float s, float l)
 {
-    const float hueDistance = std::min(
-        std::min(std::abs(h - sampleH), std::abs((h + 1.0f) - sampleH)),
-        std::abs((h - 1.0f) - sampleH));
-    const float hueDif = 1.0f - hueDistance * 2.0f;
-    const float satDif = 1.0f - std::abs(s - sampleS);
-    const float lumDif = 1.0f - std::abs(l - sampleL);
-
-    const float weightSum = sample.hueWeight + sample.satWeight + sample.lumWeight;
-    if (weightSum <= 0.0f) {
-        return 0.0f;
-    }
-    const float mask = (hueDif * sample.hueWeight + satDif * sample.satWeight
-                           + lumDif * sample.lumWeight)
-        / weightSum;
-    return smoothStep(sample.maskLow, sample.maskHigh, mask);
+    return hslColorMask(h, s, l, sampleH, sampleS, sampleL,
+        sample.hueWeight, sample.satWeight, sample.lumWeight,
+        sample.maskLow, sample.maskHigh);
 }
 
-// The H+V blur of the reference orchestration (spread 1.0, no contrast);
-// blur sizes of 0 leave the image untouched (plain copy).
 Core::Result<Domain::Material::TextureImage> blurredCopy(
     const Domain::Material::TextureImage& source, int blurSize,
     const Core::Async::CancellationToken& token)
 {
-    if (blurSize <= 0) {
-        return Core::Result<Domain::Material::TextureImage>::success(source);
-    }
-    using TextureBlur = Domain::Material::TextureProcess::TextureBlur;
-    auto horizontal = TextureBlur::blurAxis(source, TextureBlur::Axis::Horizontal, blurSize, 1.0f,
-        1.0f, token, {});
-    if (horizontal.isFailure()) {
-        return horizontal;
-    }
-    return TextureBlur::blurAxis(horizontal.value(), TextureBlur::Axis::Vertical, blurSize, 1.0f,
-        1.0f, token, {});
+    return Domain::Material::TextureProcess::TextureBlur::blurSeparable(
+        source, blurSize, 1.0f, 1.0f, token, {});
 }
 
 } // namespace

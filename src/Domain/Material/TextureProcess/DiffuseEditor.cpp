@@ -16,20 +16,12 @@ using Domain::Material::TextureProcess::ColorMath::smoothStep;
 
 namespace {
 
-// H+V separable blur matching the reference blur chain setup (edit contrast
-// is 1.0 while blurring; the user's overlay contrast only feeds the shader).
 Core::Result<Domain::Material::TextureImage> blurHv(
     const Domain::Material::TextureImage& source, int samples, float spread,
     const Core::Async::CancellationToken& token)
 {
-    using TextureBlur = Domain::Material::TextureProcess::TextureBlur;
-    auto horizontal = TextureBlur::blurAxis(source, TextureBlur::Axis::Horizontal, samples, spread,
-        1.0f, token, {});
-    if (horizontal.isFailure()) {
-        return horizontal;
-    }
-    return TextureBlur::blurAxis(horizontal.value(), TextureBlur::Axis::Vertical, samples, spread,
-        1.0f, token, {});
+    return Domain::Material::TextureProcess::TextureBlur::blurSeparable(
+        source, samples, spread, 1.0f, token, {});
 }
 
 } // namespace

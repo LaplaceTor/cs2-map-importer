@@ -48,6 +48,11 @@ public:
      */
     float sampleBilinearWrapped(int channel, float texelX, float texelY) const;
 
+    /**
+     * @brief Bilinear sample with edge clamping, in texel coordinates.
+     */
+    float sampleBilinearClamped(int channel, float texelX, float texelY) const;
+
     bool operator==(const TextureImage& other) const;
     bool operator!=(const TextureImage& other) const;
 

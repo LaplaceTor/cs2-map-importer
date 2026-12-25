@@ -1,4 +1,5 @@
 #include "Domain/Model/Source1ModelParser.h"
+#include "Core/Binary/BinaryReader.h"
 #include "Domain/Asset/AssetPath.h"
 #include "Domain/Model/Internal/AnimDecoder.h"
 #include "Domain/Model/Internal/MdlStructs.h"
@@ -6,38 +7,14 @@
 #include "Domain/Model/Internal/VvdVtxReader.h"
 #include <QCoreApplication>
 #include <algorithm>
-#include <cstring>
 
 namespace Domain::Model {
 namespace {
 
 using namespace Internal;
-
-template <typename T>
-bool readPod(QByteArrayView bytes, int64_t offset, T& out) noexcept {
-    if (offset < 0 || offset + static_cast<int64_t>(sizeof(T)) > bytes.size()) {
-        return false;
-    }
-    std::memcpy(&out, bytes.data() + offset, sizeof(T));
-    return true;
-}
-
-QString readCString(QByteArrayView bytes, int64_t offset) {
-    if (offset <= 0 || offset >= bytes.size()) {
-        return {};
-    }
-    const char* start = bytes.data() + offset;
-    const int64_t maxLen = bytes.size() - offset;
-    const void* nul = std::memchr(start, '\0', static_cast<size_t>(maxLen));
-    const int64_t len = nul ? (static_cast<const char*>(nul) - start) : maxLen;
-    return QString::fromUtf8(start, static_cast<qsizetype>(len));
-}
-
-QString readFixedString(const char* buf, size_t maxLen) {
-    const void* nul = std::memchr(buf, '\0', maxLen);
-    const size_t len = nul ? static_cast<size_t>(static_cast<const char*>(nul) - buf) : maxLen;
-    return QString::fromUtf8(buf, static_cast<qsizetype>(len));
-}
+using Core::Binary::readCString;
+using Core::Binary::readFixedString;
+using Core::Binary::readPod;
 
 QString normalizeCanonicalModelPath(const QString& raw) {
     return Domain::Asset::AssetPath::normalizeAssetRelativePath(raw, u"models/", u".mdl");

@@ -1,4 +1,7 @@
 #include "Workflow/Model/ModelImportWorkflow.h"
+#include "Workflow/Common/ArtifactRollbackTracker.h"
+#include "Workflow/Common/MultiSourceAssetReader.h"
+#include "Workflow/Common/ResourceCompileHelper.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -54,37 +57,29 @@ using Domain::Model::VmdlWriteRequest;
 using Domain::Package::PackArchivePool;
 
 QString sanitizeIdentifier(QString name) {
-    name = Core::Path::PathUtils::sanitizeFilename(name.trimmed(), QStringLiteral("_"));
-    name.replace(QLatin1Char(' '), QLatin1Char('_'));
+    name = Core::Path::PathUtils::sanitizeIdentifier(name);
     name.replace(QLatin1Char('.'), QLatin1Char('_'));
-    if (name.isEmpty()) {
-        return QStringLiteral("unnamed");
-    }
     return name;
 }
 
-bool readFileBytes(const FilesystemPath& path, QByteArray& outBytes) {
-    QFile file(path.toString());
-    if (!file.open(QIODevice::ReadOnly)) {
-        return false;
-    }
-    outBytes = file.readAll();
-    return true;
+Common::MultiSourceAssetReader makeModelAssetReader(
+    const ModelImportOptions& options,
+    PackArchivePool& pool,
+    const Core::Async::CancellationToken& token)
+{
+    return Common::MultiSourceAssetReader(
+        Common::MultiSourceAssetReaderConfig{
+            .localSearchRoots = &options.localSearchRoots,
+            .extraPackArchives = &options.extraPackArchives,
+            .searchTargets = &options.searchTargets,
+            .vpkIndex = options.vpkIndex.get(),
+            .cs2Index = options.cs2Index.get(),
+            .overwriteNativeAssets = options.overwriteNativeAssets,
+        },
+        pool,
+        token);
 }
 
-QByteArray bytesFromStdVector(const std::vector<std::byte>& vec) {
-    if (vec.empty()) {
-        return {};
-    }
-    QByteArray out(static_cast<qsizetype>(vec.size()), Qt::Uninitialized);
-    std::memcpy(out.data(), vec.data(), vec.size());
-    return out;
-}
-
-/**
- * @brief Reads a game-relative asset into memory following priority order:
- *        explicit override -> sibling directory -> localSearchRoots -> extraPackArchives -> searchTargets.
- */
 Core::Result<QByteArray> readAssetBytes(
     const QString& rawRelPath,
     const std::optional<FilesystemPath>& directOverride,
@@ -93,148 +88,16 @@ Core::Result<QByteArray> readAssetBytes(
     PackArchivePool& pool,
     const Core::Async::CancellationToken& token)
 {
-    if (token.isCancelled()) {
-        return Core::Result<QByteArray>::cancelled();
-    }
-
-    const QString relPath = AssetLocateStrategy::normalizeRelativePath(rawRelPath);
-    if (relPath.isEmpty()) {
-        return Core::Result<QByteArray>::failure(
-            Core::Error::ErrorCode::InvalidPath,
-            QCoreApplication::translate("ModelImportWorkflow", "Empty asset relative path."));
-    }
-
-    // 1. Direct override file (e.g. external loose .mdl)
-    if (directOverride.has_value() && !directOverride->isEmpty()) {
-        QByteArray data;
-        if (readFileBytes(*directOverride, data)) {
-            return Core::Result<QByteArray>::success(std::move(data));
-        }
-    }
-
-    // 2. Sibling file next to an external loose .mdl (e.g. foo.vvd next to foo.mdl)
-    if (siblingDir.has_value() && !siblingDir->isEmpty()) {
-        const QString fileName = QFileInfo(relPath).fileName();
-        const auto candidate = siblingDir->resolveBelow(fileName);
-        if (candidate.has_value() && Core::FileSystem::FileSystem::isFile(candidate->toString())) {
-            QByteArray data;
-            if (readFileBytes(*candidate, data)) {
-                return Core::Result<QByteArray>::success(std::move(data));
-            }
-        }
-    }
-
-    // 3. Local search roots (parent dirs of external models/ or materials/ hierarchies)
-    for (const auto& root : options.localSearchRoots) {
-        if (token.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        const auto candidate = root.resolveBelow(relPath);
-        if (candidate.has_value() && Core::FileSystem::FileSystem::isFile(candidate->toString())) {
-            QByteArray data;
-            if (readFileBytes(*candidate, data)) {
-                return Core::Result<QByteArray>::success(std::move(data));
-            }
-        }
-    }
-
-    // 4. Extra pack archives (e.g. BSP embedded Pakfiles)
-    for (const auto& packPath : options.extraPackArchives) {
-        if (token.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        auto archRes = pool.getOrOpen(packPath, token);
-        if (archRes.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        if (archRes.isSuccess() && archRes.value()) {
-            auto entryRes = archRes.value()->readEntry(relPath);
-            if (entryRes.isSuccess()) {
-                return Core::Result<QByteArray>::success(bytesFromStdVector(entryRes.value()));
-            }
-        }
-    }
-
-    // 5. Standard Source 1 search targets (loose files + VPKs via VpkIndex)
-    auto locRes = AssetLocateStrategy::locate(
-        relPath,
-        options.searchTargets,
-        pool,
-        options.vpkIndex.get(),
-        nullptr,
-        token);
-    if (locRes.isCancelled()) {
-        return Core::Result<QByteArray>::cancelled();
-    }
-    if (locRes.isFailure()) {
-        return Core::Result<QByteArray>::failure(locRes.error());
-    }
-
-    const auto& outcome = locRes.value();
-    if (outcome.kind == AssetMatchKind::LooseFile && outcome.location.has_value()) {
-        QByteArray data;
-        if (readFileBytes(outcome.location->looseFilePath, data)) {
-            return Core::Result<QByteArray>::success(std::move(data));
-        }
-    } else if (outcome.kind == AssetMatchKind::PackEntry && outcome.location.has_value()) {
-        auto archRes = pool.getOrOpen(outcome.location->sourceTargetPath, token);
-        if (archRes.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        if (archRes.isSuccess() && archRes.value()) {
-            auto entryRes = archRes.value()->readEntry(outcome.location->relativePath);
-            if (entryRes.isSuccess()) {
-                return Core::Result<QByteArray>::success(bytesFromStdVector(entryRes.value()));
-            }
-            return Core::Result<QByteArray>::failure(entryRes.error());
-        }
-        return Core::Result<QByteArray>::failure(archRes.error());
-    }
-
-    return Core::Result<QByteArray>::failure(
-        Core::Error::ErrorCode::EntryNotFound,
-        QCoreApplication::translate("ModelImportWorkflow", "Asset not found: %1").arg(relPath),
-        relPath);
+    return makeModelAssetReader(options, pool, token).readBytes(rawRelPath, directOverride, siblingDir);
 }
 
-/**
- * @brief Checks if a material .vmt exists in any source (localSearchRoots, extraPackArchives, searchTargets, or CS2 native).
- */
 bool materialCandidateExists(
     const QString& candidateVmtRelPath,
     const ModelImportOptions& options,
     PackArchivePool& pool,
     const Core::Async::CancellationToken& token)
 {
-    for (const auto& root : options.localSearchRoots) {
-        const auto resolved = root.resolveBelow(candidateVmtRelPath);
-        if (resolved.has_value() && Core::FileSystem::FileSystem::isFile(resolved->toString())) {
-            return true;
-        }
-    }
-
-    for (const auto& packPath : options.extraPackArchives) {
-        auto archRes = pool.getOrOpen(packPath, token);
-        if (archRes.isSuccess() && archRes.value()) {
-            auto hasRes = archRes.value()->hasEntry(candidateVmtRelPath, token);
-            if (hasRes.isSuccess() && hasRes.value()) {
-                return true;
-            }
-        }
-    }
-
-    auto locRes = AssetLocateStrategy::locate(
-        candidateVmtRelPath,
-        options.searchTargets,
-        pool,
-        options.vpkIndex.get(),
-        options.overwriteNativeAssets ? nullptr : options.cs2Index.get(),
-        token);
-    if (locRes.isSuccess() && locRes.value().kind != AssetMatchKind::NotFound) {
-        return true;
-    }
-
-    return false;
+    return makeModelAssetReader(options, pool, token).exists(candidateVmtRelPath, /*checkCs2Native=*/true);
 }
 
 QStringList buildMaterialVmtCandidates(
@@ -329,12 +192,6 @@ struct PreparedModel {
     QStringList missingMaterials;
 };
 
-void cleanupCreatedFiles(const QStringList& createdFiles) {
-    for (auto it = createdFiles.crbegin(); it != createdFiles.crend(); ++it) {
-        QFile::remove(*it);
-    }
-}
-
 } // namespace
 
 Core::Result<ModelImportResult> ModelImportWorkflow::execute(
@@ -387,10 +244,19 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
     PackArchivePool localPool;
     PackArchivePool& pool = options.archivePool ? *options.archivePool : localPool;
 
+    const FilesystemPath gameAddonDir =
+        (!options.cs2BaseDir.isEmpty() && !options.destContentDir.fileName().isEmpty())
+            ? Domain::Tool::Cs2PathLayout::addonGameDirectory(options.cs2BaseDir, options.destContentDir.fileName())
+            : FilesystemPath{};
+
     QStringList createdFiles;
-    auto rollbackIfNeeded = [&]() {
+    auto rollbackIfNeeded = [&](const QStringList& compiledSoFar = {}) {
         if (options.cleanupOnFailure && !createdFiles.isEmpty()) {
-            cleanupCreatedFiles(createdFiles);
+            Common::ArtifactRollbackTracker tracker(options.destContentDir, gameAddonDir);
+            for (const QString& f : createdFiles) {
+                tracker.recordCreatedFile(f);
+            }
+            tracker.rollback(context, compiledSoFar);
             createdFiles.clear();
         }
     };
@@ -1144,34 +1010,32 @@ Core::Result<ModelImportResult> ModelImportWorkflow::execute(
             return Core::Result<ModelImportResult>::cancelled();
         }
 
-        context.updateCurrentMessage(
-            QCoreApplication::translate("ModelImportWorkflow", "Compiling %1 resource(s) via resourcecompiler...")
-                .arg(filesToCompile.size()));
+        Common::ResourceCompileRequest rcReq;
+        rcReq.cs2BaseDir = options.cs2BaseDir;
+        rcReq.inputFiles = filesToCompile;
+        rcReq.stepDescription = QCoreApplication::translate(
+            "ModelImportWorkflow", "Compiling %1 resource(s) via resourcecompiler...")
+            .arg(filesToCompile.size());
+        rcReq.stepTargetProgress = -1.0;
 
-        Domain::Tool::ResourceCompilerOptions rcOpts;
-        rcOpts.gameDir = Domain::Tool::Cs2PathLayout::gameDirectory(options.cs2BaseDir);
-        rcOpts.inputFiles = filesToCompile;
-        rcOpts.forceCompile = true;
-        rcOpts.verbose = true;
-        rcOpts.cancellationToken = context.token();
-
-        const FilesystemPath rcExe = Domain::Tool::Cs2PathLayout::resourceCompilerExecutable(options.cs2BaseDir);
-        auto rcRes = Domain::Tool::ResourceCompilerTool::compileResources(rcExe, rcOpts, context.loggingContext());
+        auto rcRes = Common::ResourceCompileHelper::compileBatch(rcReq, context);
         if (rcRes.isCancelled()) {
-            rollbackIfNeeded();
+            rollbackIfNeeded(rcRes.hasValue() ? rcRes.value().compiledAssetPaths : QStringList{});
             return Core::Result<ModelImportResult>::cancelled();
         }
         if (rcRes.isFailure()) {
+            QStringList compiledSoFar;
             if (rcRes.hasValue()) {
                 result.compiledCount = rcRes.value().compiledCount;
                 result.compiledAssetPaths = rcRes.value().compiledAssetPaths;
+                compiledSoFar = rcRes.value().compiledAssetPaths;
                 result.errors.append(rcRes.value().compileErrors);
             }
             const QString errMsg = QCoreApplication::translate("ModelImportWorkflow", "Resource compilation failed: %1")
                                        .arg(rcRes.message());
             result.errors.append(errMsg);
             context.error(errMsg);
-            rollbackIfNeeded();
+            rollbackIfNeeded(compiledSoFar);
             result.compilableFiles = filesToCompile;
             result.allGeneratedFiles = createdFiles;
             return Core::Result<ModelImportResult>::failure(rcRes.error(), errMsg, result);

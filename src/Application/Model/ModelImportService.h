@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 
+#include "Application/Async/AsyncTaskSlot.h"
 #include "Application/Async/TaskHandle.h"
 #include "Application/Model/ModelImportDTOs.h"
 #include "Core/Result/Result.h"
@@ -107,10 +108,8 @@ signals:
 private:
     std::shared_ptr<Common::ImportPrerequisiteService> m_prerequisiteService;
     mutable std::mutex m_mutex;
-    Async::TaskHandle m_activeTaskHandle;
-    Async::TaskHandle m_activeScanHandle;
-    std::atomic<bool> m_isImporting{false};
-    std::atomic<bool> m_isScanningMap{false};
+    Async::AsyncTaskSlot m_importSlot;
+    Async::AsyncTaskSlot m_mapScanSlot;
 };
 
 } // namespace Application::Model

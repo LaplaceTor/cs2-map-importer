@@ -1,24 +1,17 @@
 #include "Domain/Model/Internal/VvdVtxReader.h"
+#include "Core/Binary/BinaryReader.h"
 #include "Domain/Model/Internal/AnimDecoder.h"
 #include "Domain/Model/Internal/MdlStructs.h"
 #include <QCoreApplication>
 #include <QHash>
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <functional>
 
 namespace Domain::Model::Internal {
 namespace {
 
-template <typename T>
-bool readPod(QByteArrayView bytes, int64_t offset, T& out) noexcept {
-    if (offset < 0 || offset + static_cast<int64_t>(sizeof(T)) > bytes.size()) {
-        return false;
-    }
-    std::memcpy(&out, bytes.data() + offset, sizeof(T));
-    return true;
-}
+using Core::Binary::readPod;
 
 struct RawVvdVertex {
     std::array<float, 3> pos{0.0f, 0.0f, 0.0f};

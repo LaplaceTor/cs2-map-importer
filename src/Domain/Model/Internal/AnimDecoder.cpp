@@ -1,4 +1,6 @@
 #include "Domain/Model/Internal/AnimDecoder.h"
+#include "Core/Binary/BinaryReader.h"
+#include "Domain/Model/Internal/ModelMath.h"
 #include <QHash>
 #include <algorithm>
 #include <cmath>
@@ -7,33 +9,9 @@
 namespace Domain::Model::Internal {
 namespace {
 
-constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
-
-template <typename T>
-bool readPod(QByteArrayView bytes, int64_t offset, T& out) noexcept {
-    if (offset < 0 || offset + static_cast<int64_t>(sizeof(T)) > bytes.size()) {
-        return false;
-    }
-    std::memcpy(&out, bytes.data() + offset, sizeof(T));
-    return true;
-}
-
-QString readCString(QByteArrayView bytes, int64_t offset) {
-    if (offset <= 0 || offset >= bytes.size()) {
-        return {};
-    }
-    const char* start = bytes.data() + offset;
-    const int64_t maxLen = bytes.size() - offset;
-    const void* nul = std::memchr(start, '\0', static_cast<size_t>(maxLen));
-    const int64_t len = nul ? (static_cast<const char*>(nul) - start) : maxLen;
-    return QString::fromUtf8(start, static_cast<qsizetype>(len));
-}
-
-QString readFixedString(const char* buf, size_t maxLen) {
-    const void* nul = std::memchr(buf, '\0', maxLen);
-    const size_t len = nul ? static_cast<size_t>(static_cast<const char*>(nul) - buf) : maxLen;
-    return QString::fromUtf8(buf, static_cast<qsizetype>(len));
-}
+using Core::Binary::readCString;
+using Core::Binary::readFixedString;
+using Core::Binary::readPod;
 
 float extractAnimValue(QByteArrayView data, int64_t offset, int frame, float scale) noexcept {
     if (offset < 0 || offset + 2 > data.size() || frame < 0) {
@@ -345,14 +323,7 @@ QVector<ModelAnimTrack> convertFramesToTracks(
 
             std::array<float, 3> euler = AnimDecoder::quatToEulerXyzDeg(q);
             if (f > 0) {
-                for (int axis = 0; axis < 3; ++axis) {
-                    while (euler[axis] - prevEuler[axis] > 180.0f) {
-                        euler[axis] -= 360.0f;
-                    }
-                    while (euler[axis] - prevEuler[axis] < -180.0f) {
-                        euler[axis] += 360.0f;
-                    }
-                }
+                euler = unwrapEulerDeg(prevEuler, euler);
             }
             prevEuler = euler;
             track.eulerXyzDeg[f] = euler;
@@ -367,36 +338,7 @@ QVector<ModelAnimTrack> convertFramesToTracks(
 } // namespace
 
 float AnimDecoder::decodeFloat16(uint16_t bits) noexcept {
-    const uint32_t sign = static_cast<uint32_t>(bits >> 15) & 0x1u;
-    const uint32_t exp = static_cast<uint32_t>(bits >> 10) & 0x1Fu;
-    const uint32_t mant = static_cast<uint32_t>(bits) & 0x3FFu;
-
-    uint32_t f32Bits = 0;
-    if (exp == 0) {
-        if (mant == 0) {
-            f32Bits = sign << 31;
-        } else {
-            // Subnormal IEEE 754 binary16 -> normalize to float32
-            uint32_t m = mant;
-            int32_t e = -14;
-            while ((m & 0x400u) == 0) {
-                m <<= 1;
-                --e;
-            }
-            m &= 0x3FFu;
-            const uint32_t biasedExp = static_cast<uint32_t>(e + 127);
-            f32Bits = (sign << 31) | (biasedExp << 23) | (m << 13);
-        }
-    } else if (exp == 31) {
-        f32Bits = (sign << 31) | (0xFFu << 23) | (mant << 13);
-    } else {
-        const uint32_t biasedExp = exp - 15u + 127u;
-        f32Bits = (sign << 31) | (biasedExp << 23) | (mant << 13);
-    }
-
-    float result = 0.0f;
-    std::memcpy(&result, &f32Bits, sizeof(float));
-    return result;
+    return Core::Binary::decodeFloat16(bits);
 }
 
 std::array<float, 4> AnimDecoder::decodeQuat48(const uint8_t* raw6) noexcept {
@@ -442,87 +384,22 @@ std::array<float, 3> AnimDecoder::decodeVector48(const uint8_t* raw6) noexcept {
 }
 
 std::array<float, 4> AnimDecoder::eulerXyzRadToQuat(float rx, float ry, float rz) noexcept {
-    const double cx = std::cos(rx * 0.5);
-    const double sx = std::sin(rx * 0.5);
-    const double cy = std::cos(ry * 0.5);
-    const double sy = std::sin(ry * 0.5);
-    const double cz = std::cos(rz * 0.5);
-    const double sz = std::sin(rz * 0.5);
-
-    const double x = sx * cy * cz - cx * sy * sz;
-    const double y = cx * sy * cz + sx * cy * sz;
-    const double z = cx * cy * sz - sx * sy * cz;
-    const double w = cx * cy * cz + sx * sy * sz;
-    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), static_cast<float>(w)};
+    const Quatd q = Internal::eulerXyzRadToQuat(rx, ry, rz);
+    return {static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z), static_cast<float>(q.w)};
 }
 
 std::array<float, 3> AnimDecoder::quatToEulerXyzDeg(const std::array<float, 4>& q) noexcept {
-    const double x = q[0];
-    const double y = q[1];
-    const double z = q[2];
-    const double w = q[3];
-
-    const double xx = x * x;
-    const double yy = y * y;
-    const double zz = z * z;
-    const double xy = x * y;
-    const double xz = x * z;
-    const double yz = y * z;
-    const double wx = w * x;
-    const double wy = w * y;
-    const double wz = w * z;
-
-    const double m00 = 1.0 - 2.0 * (yy + zz);
-    const double m10 = 2.0 * (xy + wz);
-    const double m11 = 1.0 - 2.0 * (xx + zz);
-    const double m12 = 2.0 * (yz - wx);
-    const double m20 = 2.0 * (xz - wy);
-    const double m21 = 2.0 * (yz + wx);
-    const double m22 = 1.0 - 2.0 * (xx + yy);
-
-    const double sy = std::clamp(-m20, -1.0, 1.0);
-    const double ry = std::asin(sy);
-    double rx = 0.0;
-    double rz = 0.0;
-    if (std::abs(m20) < 0.999999) {
-        rx = std::atan2(m21, m22);
-        rz = std::atan2(m10, m00);
-    } else {
-        rx = std::atan2(-m12, m11);
-        rz = 0.0;
-    }
-    return {
-        static_cast<float>(rx * kRadToDeg),
-        static_cast<float>(ry * kRadToDeg),
-        static_cast<float>(rz * kRadToDeg)
-    };
+    return Internal::quatToEulerXyzDeg(q);
 }
 
 std::array<float, 3> AnimDecoder::mat3x4ToEulerXyzDeg(const float m[12]) noexcept {
-    const double m00 = m[0];
-    const double m10 = m[4];
-    const double m11 = m[5];
-    const double m12 = m[6];
-    const double m20 = m[8];
-    const double m21 = m[9];
-    const double m22 = m[10];
-
-    const double sy = std::clamp(-m20, -1.0, 1.0);
-    const double ry = std::asin(sy);
-    double rx = 0.0;
-    double rz = 0.0;
-    if (std::abs(m20) < 0.999999) {
-        rx = std::atan2(m21, m22);
-        rz = std::atan2(m10, m00);
-    } else {
-        rx = std::atan2(-m12, m11);
-        rz = 0.0;
-    }
-    return {
-        static_cast<float>(rx * kRadToDeg),
-        static_cast<float>(ry * kRadToDeg),
-        static_cast<float>(rz * kRadToDeg)
-    };
+    const Mat3 rot{{
+        {m[0], m[1], m[2]},
+        {m[4], m[5], m[6]},
+        {m[8], m[9], m[10]},
+    }};
+    const auto deg = Internal::mat3ToEulerXyzDeg(rot);
+    return {static_cast<float>(deg[0]), static_cast<float>(deg[1]), static_cast<float>(deg[2])};
 }
 
 QVector<ModelSequence> AnimDecoder::decodeSequences(

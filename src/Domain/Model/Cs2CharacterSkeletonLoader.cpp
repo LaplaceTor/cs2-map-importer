@@ -2,168 +2,21 @@
 
 #include <array>
 #include <cmath>
-#include <memory>
 #include <vector>
 
 #include <QCoreApplication>
-#include <QDir>
 #include <QHash>
 
 #include "Core/Error/ErrorCode.h"
-#include "Core/Process/ProcessOptions.h"
-#include "Core/Process/ProcessRunner.h"
+#include "Domain/Model/Internal/ModelMath.h"
 #include "Domain/Tool/Cs2PathLayout.h"
+#include "Domain/Tool/ResourceInfoTool.h"
 
 namespace Domain::Model {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-
-// ============================================================================
-// Quaternion & Matrix Math Helpers
-// ============================================================================
-
-struct Vec3d {
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
-};
-
-struct Quatd {
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
-    double w = 1.0;
-};
-
-Quatd quatNormalize(const Quatd& q) noexcept
-{
-    const double len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
-    if (len < 1e-12) {
-        return {0.0, 0.0, 0.0, 1.0};
-    }
-    const double inv = 1.0 / len;
-    return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
-}
-
-Quatd quatMul(const Quatd& a, const Quatd& b) noexcept
-{
-    return {
-        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-    };
-}
-
-Vec3d quatRotateVec(const Quatd& q, const Vec3d& v) noexcept
-{
-    const Quatd qv{v.x, v.y, v.z, 0.0};
-    const Quatd qConj{-q.x, -q.y, -q.z, q.w};
-    const Quatd r = quatMul(quatMul(q, qv), qConj);
-    return {r.x, r.y, r.z};
-}
-
-void quatToRotMatrix3x3(const Quatd& qIn, double m[3][3]) noexcept
-{
-    const Quatd q = quatNormalize(qIn);
-    const double xx = q.x * q.x;
-    const double yy = q.y * q.y;
-    const double zz = q.z * q.z;
-    const double xy = q.x * q.y;
-    const double xz = q.x * q.z;
-    const double yz = q.y * q.z;
-    const double wx = q.w * q.x;
-    const double wy = q.w * q.y;
-    const double wz = q.w * q.z;
-
-    m[0][0] = 1.0 - 2.0 * (yy + zz);
-    m[0][1] = 2.0 * (xy - wz);
-    m[0][2] = 2.0 * (xz + wy);
-
-    m[1][0] = 2.0 * (xy + wz);
-    m[1][1] = 1.0 - 2.0 * (xx + zz);
-    m[1][2] = 2.0 * (yz - wx);
-
-    m[2][0] = 2.0 * (xz - wy);
-    m[2][1] = 2.0 * (yz + wx);
-    m[2][2] = 1.0 - 2.0 * (xx + yy);
-}
-
-std::array<float, 3> quatToEulerXyzRad(const Quatd& q) noexcept
-{
-    double r[3][3];
-    quatToRotMatrix3x3(q, r);
-
-    const double sy = -r[2][0];
-    double rx = 0.0;
-    double ry = 0.0;
-    double rz = 0.0;
-
-    if (sy >= 1.0 - 1e-6) {
-        ry = kPi * 0.5;
-        rx = std::atan2(r[0][1], r[1][1]);
-        rz = 0.0;
-    } else if (sy <= -1.0 + 1e-6) {
-        ry = -kPi * 0.5;
-        rx = std::atan2(-r[0][1], r[1][1]);
-        rz = 0.0;
-    } else {
-        ry = std::asin(sy);
-        rx = std::atan2(r[2][1], r[2][2]);
-        rz = std::atan2(r[1][0], r[0][0]);
-    }
-
-    return {static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rz)};
-}
-
-void computeBoneDerivedFields(QVector<ModelBone>& bones)
-{
-    const int n = bones.size();
-    std::vector<Vec3d> worldPos(static_cast<size_t>(n));
-    std::vector<Quatd> worldQuat(static_cast<size_t>(n));
-
-    for (int i = 0; i < n; ++i) {
-        ModelBone& b = bones[i];
-        const Quatd localQ = quatNormalize({b.quat[0], b.quat[1], b.quat[2], b.quat[3]});
-        b.quat = {
-            static_cast<float>(localQ.x),
-            static_cast<float>(localQ.y),
-            static_cast<float>(localQ.z),
-            static_cast<float>(localQ.w),
-        };
-        b.eulerRad = quatToEulerXyzRad(localQ);
-
-        const Vec3d localP{b.pos[0], b.pos[1], b.pos[2]};
-        if (b.parentIndex >= 0 && b.parentIndex < i) {
-            const Vec3d& pp = worldPos[static_cast<size_t>(b.parentIndex)];
-            const Quatd& pq = worldQuat[static_cast<size_t>(b.parentIndex)];
-            const Vec3d rotP = quatRotateVec(pq, localP);
-            worldPos[static_cast<size_t>(i)] = {pp.x + rotP.x, pp.y + rotP.y, pp.z + rotP.z};
-            worldQuat[static_cast<size_t>(i)] = quatNormalize(quatMul(pq, localQ));
-        } else {
-            worldPos[static_cast<size_t>(i)] = localP;
-            worldQuat[static_cast<size_t>(i)] = localQ;
-        }
-
-        // Inverse world matrix (3x4 row-major): R^T and -R^T * worldPos
-        double rot[3][3];
-        quatToRotMatrix3x3(worldQuat[static_cast<size_t>(i)], rot);
-        const Vec3d& wp = worldPos[static_cast<size_t>(i)];
-
-        for (int row = 0; row < 3; ++row) {
-            const double r0 = rot[0][row];
-            const double r1 = rot[1][row];
-            const double r2 = rot[2][row];
-            b.poseToBone[static_cast<size_t>(row * 4 + 0)] = static_cast<float>(r0);
-            b.poseToBone[static_cast<size_t>(row * 4 + 1)] = static_cast<float>(r1);
-            b.poseToBone[static_cast<size_t>(row * 4 + 2)] = static_cast<float>(r2);
-            b.poseToBone[static_cast<size_t>(row * 4 + 3)] =
-                static_cast<float>(-(r0 * wp.x + r1 * wp.y + r2 * wp.z));
-        }
-    }
-}
+using namespace Internal;
 
 // ============================================================================
 // Text KV3 Parser (for `resourceinfo.exe -b DATA -baremode` output)
@@ -916,7 +769,7 @@ Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::parseKv3DataText(
         out.bones.push_back(std::move(bone));
     }
 
-    computeBoneDerivedFields(out.bones);
+    recomputeBoneDerivedFields(out.bones);
     out.constraints = officialConstraints();
     out.animGraphs = raw.animGraphs.isEmpty() ? officialAnimGraphs() : raw.animGraphs;
 
@@ -977,68 +830,29 @@ Core::Result<Cs2OfficialSkeleton> Cs2CharacterSkeletonLoader::loadFromCs2BaseDir
             return Core::Result<Cs2OfficialSkeleton>::cancelled();
         }
 
-        const QStringList args = {
-            QStringLiteral("-game"),
-            QDir::toNativeSeparators(cs2GameDir.toString()),
-            QStringLiteral("-i"),
-            entry,
-            QStringLiteral("-b"),
-            QStringLiteral("DATA"),
-            QStringLiteral("-baremode"),
-        };
+        Domain::Tool::ResourceInfoOptions toolOptions;
+        toolOptions.cs2BaseDir = cs2BaseDir;
+        toolOptions.inputResource = entry;
+        toolOptions.blockName = QStringLiteral("DATA");
+        toolOptions.bareMode = true;
+        toolOptions.timeoutMs = 15000;
+        toolOptions.cancellationToken = token;
 
-        std::shared_ptr<Core::Logging::TaskLoggingContext> childTask;
-        if (taskCtx != nullptr) {
-            const QString cmdLine = QStringLiteral("%1 %2").arg(resourceInfoExe.toString(), args.join(QLatin1Char(' ')));
-            childTask = taskCtx->createToolSubTask(cmdLine);
-        }
-
-        Core::Process::ProcessOptions procOptions;
-        procOptions.arguments = args;
-        procOptions.workingDirectory = cs2GameDir.toString();
-        procOptions.timeout = 15000;
-        procOptions.cancellationToken = token;
-        if (childTask) {
-            procOptions.onStdErrLine = [childTask](const QString& line) {
-                childTask->logExternalToolOutput(line, Core::Logging::LogLevel::Warning);
-            };
-        }
-
-        const auto procResult = Core::Process::ProcessRunner::run(resourceInfoExe.toString(), args, procOptions);
-        if (procResult.isCancelled() || token.isCancelled()) {
-            if (childTask) {
-                childTask->cancelToolSubTask(
-                    QCoreApplication::translate("Cs2CharacterSkeletonLoader", "resourceinfo cancelled"));
-            }
+        const auto toolRes = Domain::Tool::ResourceInfoTool::extractBlock(toolOptions, taskCtx);
+        if (toolRes.isCancelled() || token.isCancelled()) {
             return Core::Result<Cs2OfficialSkeleton>::cancelled();
         }
-
-        if (!procResult.isSuccess()) {
-            lastFailureDetails = procResult.toError().details();
-            if (lastFailureDetails.isEmpty()) {
-                lastFailureDetails = procResult.errorMessage;
-            }
-            if (childTask) {
-                childTask->failToolSubTask(lastFailureDetails);
-            }
+        if (toolRes.isFailure()) {
+            lastFailureDetails = toolRes.details().isEmpty() ? toolRes.message() : toolRes.details();
             continue;
         }
 
-        auto parseRes = parseKv3DataText(procResult.stdOut, entry);
+        auto parseRes = parseKv3DataText(toolRes.value().stdOut, entry);
         if (parseRes.isSuccess()) {
-            if (childTask) {
-                childTask->info(QStringLiteral("Extracted %1 canonical CS2 bones from %2")
-                                    .arg(parseRes.value().bones.size())
-                                    .arg(entry));
-                childTask->finishToolSubTask(QStringLiteral("Loaded CS2 official skeleton"));
-            }
             return parseRes;
         }
 
         lastFailureDetails = parseRes.details().isEmpty() ? parseRes.message() : parseRes.details();
-        if (childTask) {
-            childTask->failToolSubTask(lastFailureDetails);
-        }
     }
 
     return Core::Result<Cs2OfficialSkeleton>::failure(

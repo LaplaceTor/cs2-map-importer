@@ -60,6 +60,7 @@ qt_add_library(cs2importer_domain STATIC
     Audio/SoundscapeToSoundEventConverter.cpp
     Audio/SoundEventKv3Writer.h
     Audio/SoundEventKv3Writer.cpp
+    Material/ColorSpace.h
     Material/TextureImage.h
     Material/TextureImage.cpp
     Material/TgaCodec.h
@@ -106,6 +107,7 @@ qt_add_library(cs2importer_domain STATIC
     Model/ModelTypes.h
     Model/ModelConvertConfig.h
     Model/Internal/MdlStructs.h
+    Model/Internal/ModelMath.h
     Model/Internal/VvdVtxReader.h
     Model/Internal/VvdVtxReader.cpp
     Model/Internal/AnimDecoder.h
@@ -124,6 +126,8 @@ qt_add_library(cs2importer_domain STATIC
     Model/ModelVmdlWriter.cpp
     Package/Internal/Lzma1Decoder.h
     Package/Internal/Lzma1Decoder.cpp
+    Package/Internal/BspHeader.h
+    Package/Internal/ZlibHelper.h
     Package/Internal/BspPakZipReader.h
     Package/Internal/BspPakZipReader.cpp
     Package/BspPackExtractor.h
@@ -159,6 +163,8 @@ qt_add_library(cs2importer_domain STATIC
     Tool/Source1ImportTool.cpp
     Tool/ResourceCompilerTool.h
     Tool/ResourceCompilerTool.cpp
+    Tool/ResourceInfoTool.h
+    Tool/ResourceInfoTool.cpp
 )
 
 target_link_libraries(cs2importer_domain PUBLIC

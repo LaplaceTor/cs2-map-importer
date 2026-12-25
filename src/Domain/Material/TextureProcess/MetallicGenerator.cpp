@@ -8,30 +8,19 @@
 #include "Domain/Material/TextureProcess/ColorMath.h"
 #include "Domain/Material/TextureProcess/TextureBlur.h"
 
+using Domain::Material::TextureProcess::ColorMath::hslColorMask;
 using Domain::Material::TextureProcess::ColorMath::luminance;
 using Domain::Material::TextureProcess::ColorMath::rgbToHsl;
 using Domain::Material::TextureProcess::ColorMath::saturate;
-using Domain::Material::TextureProcess::ColorMath::smoothStep;
 
 namespace {
 
-// The H+V blur of the reference orchestration (spread 1.0, no contrast);
-// blur sizes of 0 leave the image untouched (plain copy).
 Core::Result<Domain::Material::TextureImage> blurredCopy(
     const Domain::Material::TextureImage& source, int blurSize,
     const Core::Async::CancellationToken& token)
 {
-    if (blurSize <= 0) {
-        return Core::Result<Domain::Material::TextureImage>::success(source);
-    }
-    using TextureBlur = Domain::Material::TextureProcess::TextureBlur;
-    auto horizontal = TextureBlur::blurAxis(source, TextureBlur::Axis::Horizontal, blurSize, 1.0f,
-        1.0f, token, {});
-    if (horizontal.isFailure()) {
-        return horizontal;
-    }
-    return TextureBlur::blurAxis(horizontal.value(), TextureBlur::Axis::Vertical, blurSize, 1.0f,
-        1.0f, token, {});
+    return Domain::Material::TextureProcess::TextureBlur::blurSeparable(
+        source, blurSize, 1.0f, 1.0f, token, {});
 }
 
 } // namespace
@@ -111,17 +100,9 @@ Core::Result<TextureImage> MetallicGenerator::generate(const TextureImage& linea
             float l = 0.0f;
             rgbToHsl(saturate(blurMap.at(0, x, y)), saturate(blurMap.at(1, x, y)),
                 saturate(blurMap.at(2, x, y)), h, s, l);
-            const float hueDistance = std::min(
-                std::min(std::abs(h - metalH), std::abs((h + 1.0f) - metalH)),
-                std::abs((h - 1.0f) - metalH));
-            const float hueDif = 1.0f - hueDistance * 2.0f;
-            const float satDif = 1.0f - std::abs(s - metalS);
-            const float lumDif = 1.0f - std::abs(l - metalL);
-
-            float mask =
-                (hueDif * params.hueWeight + satDif * params.satWeight + lumDif * params.lumWeight)
-                / weightSum;
-            mask = smoothStep(params.maskLow, params.maskHigh, mask);
+            const float mask = hslColorMask(h, s, l, metalH, metalS, metalL,
+                params.hueWeight, params.satWeight, params.lumWeight,
+                params.maskLow, params.maskHigh);
 
             float value = saturate((mask - 0.5f) * params.finalContrast + 0.5f + params.finalBias);
             value *= std::clamp(overlayGrey * params.highPassOverlay + 1.0f, 0.0f, 10.0f);

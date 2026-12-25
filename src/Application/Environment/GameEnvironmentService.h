@@ -32,6 +32,11 @@ public:
     // Normalizes a local filesystem path or file:// URL (including malformed 2-slash Windows file://C:/... URLs)
     static QString cleanPath(const QString& pathOrUrl);
 
+    // Expands files and directories (including file:// URLs) matching allowedExtensions into deduplicated native paths
+    static QStringList expandSourcePaths(
+        const QStringList& rawPaths,
+        const QStringList& allowedExtensions);
+
     // Supported Source 1 game presentation names (Query)
     QStringList s1GameTypes() const;
 

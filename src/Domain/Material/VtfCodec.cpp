@@ -3,7 +3,6 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QImage>
-#include <QtZlib/zlib.h>
 
 #include <algorithm>
 #include <array>
@@ -17,6 +16,9 @@
 #include <span>
 #include <utility>
 #include <vector>
+
+#include "Core/Binary/BinaryReader.h"
+#include "Domain/Package/Internal/ZlibHelper.h"
 
 namespace Domain::Material {
 
@@ -78,55 +80,12 @@ struct DecodedVtfHeader {
     std::uint8_t faceCount = 1;
 };
 
-struct InflateStreamGuard {
-    z_stream strm{};
-    bool initialized = false;
-
-    ~InflateStreamGuard()
-    {
-        if (initialized) {
-            inflateEnd(&strm);
-        }
-    }
-};
-
-std::uint16_t readU16Le(const std::byte* p) noexcept
-{
-    const auto b0 = static_cast<std::uint16_t>(std::to_integer<std::uint8_t>(p[0]));
-    const auto b1 = static_cast<std::uint16_t>(std::to_integer<std::uint8_t>(p[1]));
-    return static_cast<std::uint16_t>(b0 | (b1 << 8));
-}
-
-std::uint32_t readU32Le(const std::byte* p) noexcept
-{
-    const auto b0 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[0]));
-    const auto b1 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[1]));
-    const auto b2 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[2]));
-    const auto b3 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[3]));
-    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
-}
-
-std::int32_t readI32Le(const std::byte* p) noexcept
-{
-    return std::bit_cast<std::int32_t>(readU32Le(p));
-}
-
-float readF32Le(const std::byte* p) noexcept
-{
-    return std::bit_cast<float>(readU32Le(p));
-}
-
-std::uint64_t readU64Le(const std::byte* p) noexcept
-{
-    const auto lo = static_cast<std::uint64_t>(readU32Le(p));
-    const auto hi = static_cast<std::uint64_t>(readU32Le(p + 4));
-    return lo | (hi << 32);
-}
-
-std::uint8_t readU8(const std::byte* p) noexcept
-{
-    return std::to_integer<std::uint8_t>(*p);
-}
+inline std::uint16_t readU16Le(const std::byte* p) noexcept { return Core::Binary::readU16LE(p); }
+inline std::uint32_t readU32Le(const std::byte* p) noexcept { return Core::Binary::readU32LE(p); }
+inline std::int32_t readI32Le(const std::byte* p) noexcept { return std::bit_cast<std::int32_t>(Core::Binary::readU32LE(p)); }
+inline float readF32Le(const std::byte* p) noexcept { return std::bit_cast<float>(Core::Binary::readU32LE(p)); }
+inline std::uint64_t readU64Le(const std::byte* p) noexcept { return Core::Binary::readU64LE(p); }
+inline std::uint8_t readU8(const std::byte* p) noexcept { return std::to_integer<std::uint8_t>(*p); }
 
 bool isBlockCompressed(VtfImageFormat format) noexcept
 {
@@ -337,32 +296,9 @@ std::uint8_t remap10To8(std::uint32_t value) noexcept
     return static_cast<std::uint8_t>((v16 * 255u) / 65535u);
 }
 
-float halfToFloat(std::uint16_t h) noexcept
+inline float halfToFloat(std::uint16_t h) noexcept
 {
-    const std::uint32_t sign = static_cast<std::uint32_t>(h & 0x8000u) << 16;
-    std::uint32_t exp = (h >> 10) & 0x1Fu;
-    std::uint32_t mant = h & 0x03FFu;
-
-    std::uint32_t bits = 0;
-    if (exp == 0) {
-        if (mant == 0) {
-            bits = sign;
-        } else {
-            // Normalize subnormal FP16 into normal IEEE-754 FP32.
-            exp = 127u - 15u + 1u;
-            while ((mant & 0x0400u) == 0) {
-                mant <<= 1;
-                --exp;
-            }
-            mant &= 0x03FFu;
-            bits = sign | (exp << 23) | (mant << 13);
-        }
-    } else if (exp == 31u) {
-        bits = sign | (0xFFu << 23) | (mant << 13);
-    } else {
-        bits = sign | ((exp + 127u - 15u) << 23) | (mant << 13);
-    }
-    return std::bit_cast<float>(bits);
+    return Core::Binary::decodeFloat16(h);
 }
 
 std::uint8_t floatToU8(float v) noexcept
@@ -863,29 +799,16 @@ Core::Result<ExtractedSlice> extractMip0SliceBytes(
                     detailLabel);
             }
 
-            std::vector<std::byte> decompressedBuf(static_cast<std::size_t>(expectedDecompressedBytes));
-            InflateStreamGuard guard;
-            guard.strm.next_in = reinterpret_cast<Bytef*>(
-                const_cast<std::byte*>(data.data() + header.imageDataOffset + compressedOffset));
-            guard.strm.avail_in = static_cast<uInt>(compressedLen);
-            guard.strm.next_out = reinterpret_cast<Bytef*>(decompressedBuf.data());
-            guard.strm.avail_out = static_cast<uInt>(decompressedBuf.size());
-
-            if (inflateInit2(&guard.strm, MAX_WBITS) != Z_OK) {
-                return Core::Result<ExtractedSlice>::failure(
-                    Core::Error::ErrorCode::CorruptedData,
-                    QCoreApplication::translate("VtfCodec", "Failed to initialize zlib decoder for VTF"),
-                    detailLabel);
+            auto decompRes = Domain::Package::Internal::inflateExact(
+                data.subspan(static_cast<std::size_t>(header.imageDataOffset + compressedOffset),
+                             static_cast<std::size_t>(compressedLen)),
+                expectedDecompressedBytes,
+                MAX_WBITS,
+                detailLabel);
+            if (decompRes.isFailure()) {
+                return Core::Result<ExtractedSlice>::failure(decompRes.error());
             }
-            guard.initialized = true;
-
-            const int inflateStatus = inflate(&guard.strm, Z_FINISH);
-            if (inflateStatus != Z_STREAM_END || guard.strm.total_out != expectedDecompressedBytes) {
-                return Core::Result<ExtractedSlice>::failure(
-                    Core::Error::ErrorCode::CorruptedData,
-                    QCoreApplication::translate("VtfCodec", "Failed to decompress VTF AXC image data"),
-                    detailLabel);
-            }
+            std::vector<std::byte> decompressedBuf = std::move(decompRes.value());
 
             ExtractedSlice out;
             const std::size_t depthByteOffset = static_cast<std::size_t>(slice.depthSlice) * static_cast<std::size_t>(mip0SliceBytes);
@@ -1362,58 +1285,6 @@ Core::Result<std::vector<std::byte>> readFileBytes(const Core::Path::FilesystemP
 }
 
 } // namespace
-
-namespace Detail {
-
-Core::Result<std::vector<float>> readVtfMip0RgbaFloat(
-    const Core::Path::FilesystemPath& path,
-    int& outWidth,
-    int& outHeight)
-{
-    auto bytesRes = readFileBytes(path);
-    if (bytesRes.isFailure()) {
-        return Core::Result<std::vector<float>>::failure(bytesRes.error());
-    }
-
-    const auto& data = bytesRes.value();
-    auto headerRes = parseVtfHeaderFromSpan(data, data.size(), path.toString(), false);
-    if (headerRes.isFailure()) {
-        return Core::Result<std::vector<float>>::failure(headerRes.error());
-    }
-    const DecodedVtfHeader& header = headerRes.value();
-
-    auto sliceRes = extractMip0SliceBytes(data, header, VtfSliceSelector{}, path.toString());
-    if (sliceRes.isFailure()) {
-        return Core::Result<std::vector<float>>::failure(sliceRes.error());
-    }
-
-    outWidth = static_cast<int>(header.width);
-    outHeight = static_cast<int>(header.height);
-
-    std::vector<float> floatRgba;
-    if (isFloatingPointFormat(header.format, header.isCompressedHdrBgra, header.isCompressedHdrRgba16)) {
-        decodeMip0ToFloatBuffer(sliceRes.value().bytes(), header, floatRgba);
-        return Core::Result<std::vector<float>>::success(std::move(floatRgba));
-    }
-
-    QImage image;
-    decodeMip0ToQImage(sliceRes.value().bytes(), header, image);
-    const std::size_t pixelCount = static_cast<std::size_t>(outWidth) * static_cast<std::size_t>(outHeight);
-    floatRgba.resize(pixelCount * 4u);
-    for (int y = 0; y < outHeight; ++y) {
-        const std::uint8_t* src = image.constScanLine(y);
-        float* dst = floatRgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(outWidth) * 4u;
-        for (int x = 0; x < outWidth; ++x) {
-            dst[x * 4 + 0] = static_cast<float>(src[x * 4 + 0]) / 255.0f;
-            dst[x * 4 + 1] = static_cast<float>(src[x * 4 + 1]) / 255.0f;
-            dst[x * 4 + 2] = static_cast<float>(src[x * 4 + 2]) / 255.0f;
-            dst[x * 4 + 3] = static_cast<float>(src[x * 4 + 3]) / 255.0f;
-        }
-    }
-    return Core::Result<std::vector<float>>::success(std::move(floatRgba));
-}
-
-} // namespace Detail
 
 bool VtfCodec::isVtfExtension(const QString& lowerCaseExtension)
 {

@@ -10,6 +10,14 @@ qt_add_library(cs2importer_workflow STATIC
     Common/BspEmbeddedExtractor.cpp
     Common/VtfExtractor.h
     Common/VtfExtractor.cpp
+    Common/MultiSourceAssetReader.h
+    Common/MultiSourceAssetReader.cpp
+    Common/ArtifactRollbackTracker.h
+    Common/ArtifactRollbackTracker.cpp
+    Common/ResourceCompileHelper.h
+    Common/ResourceCompileHelper.cpp
+    Common/VtexAssetExporter.h
+    Common/VtexAssetExporter.cpp
     Particle/ParticleImportOptions.h
     Particle/ParticleImportWorkflow.h
     Particle/ParticleImportWorkflow.cpp

@@ -205,4 +205,21 @@ Core::Result<TextureImage> TextureBlur::buildAverageMap(
     return vertical;
 }
 
+Core::Result<TextureImage> TextureBlur::blurSeparable(
+    const TextureImage& source, int samples, float spreadTexels, float contrast,
+    const Core::Async::CancellationToken& token,
+    const std::function<void(float)>& progress)
+{
+    if (samples <= 0) {
+        return Core::Result<TextureImage>::success(source);
+    }
+    auto horizontal = blurAxis(source, Axis::Horizontal, samples, spreadTexels, contrast, token,
+        progress ? [progress](float p) { progress(p * 0.5f); } : std::function<void(float)>{});
+    if (!horizontal.isSuccess()) {
+        return horizontal;
+    }
+    return blurAxis(horizontal.value(), Axis::Vertical, samples, spreadTexels, contrast, token,
+        progress ? [progress](float p) { progress(0.5f + p * 0.5f); } : std::function<void(float)>{});
+}
+
 } // namespace Domain::Material::TextureProcess

@@ -9,6 +9,7 @@
 #include <cstddef>
 
 #include "Core/Error/ErrorCode.h"
+#include "Domain/Material/ColorSpace.h"
 #include "Domain/Material/TextureIO.h"
 #include "Domain/Material/TextureImage.h"
 
@@ -18,35 +19,9 @@ namespace {
 
 constexpr int kCancelCheckRowMask = 63;
 
-float srgbDecodeByte(unsigned char encoded) noexcept
-{
-    static const std::array<float, 256> kLut = [] {
-        std::array<float, 256> table{};
-        for (std::size_t i = 0; i < table.size(); ++i) {
-            const float c = static_cast<float>(i) / 255.0f;
-            table[i] = c <= 0.04045f
-                ? (c / 12.92f)
-                : std::pow((c + 0.055f) / 1.055f, 2.4f);
-        }
-        return table;
-    }();
-    return kLut[encoded];
-}
-
-unsigned char srgbEncodeFloat(float linear) noexcept
-{
-    const float c = std::isfinite(linear) ? std::clamp(linear, 0.0f, 1.0f) : 0.0f;
-    const float encoded = c <= 0.0031308f
-        ? c * 12.92f
-        : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
-    return static_cast<unsigned char>(std::lround(encoded * 255.0f));
-}
-
-unsigned char quantizeLinear(float value) noexcept
-{
-    const float clamped = std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
-    return static_cast<unsigned char>(std::lround(clamped * 255.0f));
-}
+using ColorSpace::quantizeLinear;
+using ColorSpace::srgbDecodeByte;
+using ColorSpace::srgbEncodeFloat;
 
 float resolveEnvmapTintFactor(const std::optional<std::array<float, 3>>& envmapTint) noexcept
 {

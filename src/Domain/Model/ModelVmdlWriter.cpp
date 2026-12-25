@@ -5,56 +5,29 @@
 #include <QSet>
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
-#include <string_view>
 
 #include "Core/Error/Error.h"
 #include "Core/Error/ErrorCode.h"
-#include "Core/Error/ExecutionGuard.h"
-#include "Core/FileSystem/AtomicFile.h"
+#include "Core/KeyValues/KeyValuesNode.h"
+#include "Core/KeyValues/KeyValuesReader.h"
+#include "Core/KeyValues/Kv3Writer.h"
 #include "Domain/Asset/AssetLocateStrategy.h"
+#include "Domain/Asset/AssetPath.h"
+#include "Domain/Model/Internal/ModelMath.h"
 #include "Domain/Model/ModelFbxWriter.h"
 
 namespace Domain::Model {
 namespace {
 
-constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+using Internal::quatToQAngleDeg;
 
 QString indentStr(int level) {
     return QString(level, u'\t');
 }
 
 QString formatFloat(double v) {
-    if (!std::isfinite(v) || v == 0.0) {
-        return QStringLiteral("0.0");
-    }
-
-    char buf[64];
-    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::fixed, 6);
-    if (ec == std::errc{}) {
-        std::string_view sv(buf, static_cast<std::size_t>(ptr - buf));
-        if (sv.find('.') != std::string_view::npos) {
-            while (sv.size() > 1 && sv.back() == '0') {
-                sv.remove_suffix(1);
-            }
-            if (!sv.empty() && sv.back() == '.') {
-                // Keep ".0" so KV3 parses as float rather than integer
-                std::string s(sv);
-                s.push_back('0');
-                if (s == "-0.0") {
-                    return QStringLiteral("0.0");
-                }
-                return QString::fromLatin1(s.data(), static_cast<qsizetype>(s.size()));
-            }
-        }
-        if (sv == "-0" || sv == "-0.0") {
-            return QStringLiteral("0.0");
-        }
-        return QString::fromLatin1(sv.data(), static_cast<qsizetype>(sv.size()));
-    }
-
-    return QString::number(v, 'f', 6);
+    return Core::KeyValues::Kv3Writer::formatFixedFloat(v, 6, true);
 }
 
 QString formatVec3(const std::array<float, 3>& v) {
@@ -67,24 +40,7 @@ QString formatBool(bool v) {
 }
 
 QString escapeKv3(const QString& s) {
-    QString out;
-    out.reserve(s.size() + 8);
-    for (const QChar ch : s) {
-        if (ch == u'\\') {
-            out += QStringLiteral("\\\\");
-        } else if (ch == u'"') {
-            out += QStringLiteral("\\\"");
-        } else if (ch == u'\n') {
-            out += QStringLiteral("\\n");
-        } else if (ch == u'\r') {
-            out += QStringLiteral("\\r");
-        } else if (ch == u'\t') {
-            out += QStringLiteral("\\t");
-        } else {
-            out += ch;
-        }
-    }
-    return out;
+    return Core::KeyValues::Kv3Writer::escapeString(s);
 }
 
 QString normalizeRelPath(const QString& p) {
@@ -113,145 +69,19 @@ QString sanitizeNodeName(const QString& raw, const QString& fallback) {
     return out;
 }
 
-std::array<float, 3> quatToQAngleDeg(const std::array<float, 4>& q) {
-    const double x = static_cast<double>(q[0]);
-    const double y = static_cast<double>(q[1]);
-    const double z = static_cast<double>(q[2]);
-    const double w = static_cast<double>(q[3]);
-
-    const double xx = x * x;
-    const double yy = y * y;
-    const double zz = z * z;
-    const double xy = x * y;
-    const double xz = x * z;
-    const double yz = y * z;
-    const double wx = w * x;
-    const double wy = w * y;
-    const double wz = w * z;
-
-    const double m00 = 1.0 - 2.0 * (yy + zz);
-    const double m10 = 2.0 * (xy + wz);
-    const double m11 = 1.0 - 2.0 * (xx + zz);
-    const double m12 = 2.0 * (yz - wx);
-    const double m20 = 2.0 * (xz - wy);
-    const double m21 = 2.0 * (yz + wx);
-    const double m22 = 1.0 - 2.0 * (xx + yy);
-
-    const double pitch = std::asin(std::clamp(-m20, -1.0, 1.0));
-    double roll = 0.0;
-    double yaw = 0.0;
-    if (std::abs(m20) < 0.999999) {
-        roll = std::atan2(m21, m22);
-        yaw = std::atan2(m10, m00);
-    } else {
-        roll = std::atan2(-m12, m11);
-        yaw = 0.0;
-    }
-
-    // Source QAngle order: [pitch (Y), yaw (Z), roll (X)] in degrees
-    return {
-        static_cast<float>(pitch * kRadToDeg),
-        static_cast<float>(yaw * kRadToDeg),
-        static_cast<float>(roll * kRadToDeg),
-    };
-}
-
-// ============================================================================
-// Lightweight Source 1 $keyvalues Parser (for prop_data and break blocks)
-// ============================================================================
-
-struct S1KvNode {
-    QString key;
-    QString value;
-    bool isBlock = false;
-    QVector<S1KvNode> children;
-};
-
-QVector<S1KvNode> parseS1KeyValues(const QString& text) {
-    QVector<QString> tokens;
-    const qsizetype n = text.size();
-    qsizetype i = 0;
-    while (i < n) {
-        const QChar c = text[i];
-        if (c.isSpace()) {
-            ++i;
+const Core::KeyValues::KeyValuesNode* findKvSectionRecursive(
+    const Core::KeyValues::KeyValuesNode& root,
+    QStringView sectionName)
+{
+    for (const auto& child : root.children()) {
+        if (!child.isSection()) {
             continue;
         }
-        if (c == u'/' && i + 1 < n && text[i + 1] == u'/') {
-            while (i < n && text[i] != u'\n') {
-                ++i;
-            }
-            continue;
+        if (child.name().compare(sectionName, Qt::CaseInsensitive) == 0) {
+            return &child;
         }
-        if (c == u'{' || c == u'}') {
-            tokens.push_back(QString(c));
-            ++i;
-            continue;
-        }
-        if (c == u'"') {
-            ++i;
-            QString tok;
-            while (i < n && text[i] != u'"') {
-                if (text[i] == u'\\' && i + 1 < n) {
-                    ++i;
-                }
-                tok += text[i++];
-            }
-            if (i < n && text[i] == u'"') {
-                ++i;
-            }
-            tokens.push_back(tok);
-            continue;
-        }
-        QString tok;
-        while (i < n && !text[i].isSpace() && text[i] != u'{' && text[i] != u'}' && text[i] != u'"') {
-            tok += text[i++];
-        }
-        tokens.push_back(tok);
-    }
-
-    qsizetype pos = 0;
-    auto parseBlock = [&](auto& self) -> QVector<S1KvNode> {
-        QVector<S1KvNode> list;
-        while (pos < tokens.size()) {
-            if (tokens[pos] == QStringLiteral("}")) {
-                ++pos;
-                break;
-            }
-            const QString key = tokens[pos++];
-            if (pos >= tokens.size()) {
-                break;
-            }
-            if (tokens[pos] == QStringLiteral("{")) {
-                ++pos;
-                S1KvNode node;
-                node.key = key;
-                node.isBlock = true;
-                node.children = self(self);
-                list.push_back(std::move(node));
-            } else if (tokens[pos] != QStringLiteral("}")) {
-                S1KvNode node;
-                node.key = key;
-                node.value = tokens[pos++];
-                node.isBlock = false;
-                list.push_back(std::move(node));
-            }
-        }
-        return list;
-    };
-
-    return parseBlock(parseBlock);
-}
-
-const S1KvNode* findKvBlock(const QVector<S1KvNode>& nodes, const QString& nameLower) {
-    for (const auto& node : nodes) {
-        if (node.isBlock) {
-            if (node.key.compare(nameLower, Qt::CaseInsensitive) == 0) {
-                return &node;
-            }
-            if (const S1KvNode* nested = findKvBlock(node.children, nameLower)) {
-                return nested;
-            }
+        if (const auto* nested = findKvSectionRecursive(child, sectionName)) {
+            return nested;
         }
     }
     return nullptr;
@@ -1021,20 +851,26 @@ void writeGameDataAndBreakPieces(QString& out, const ModelAsset& asset) {
         return;
     }
 
-    const auto kvNodes = parseS1KeyValues(asset.keyValuesText);
-    const S1KvNode* propData = findKvBlock(kvNodes, QStringLiteral("prop_data"));
-    if (propData && !propData->children.isEmpty()) {
+    Core::KeyValues::KeyValuesReader reader(asset.keyValuesText, Core::KeyValues::KeyValuesReadOptions::vdfDefault());
+    Core::KeyValues::KeyValuesNode kvRoot;
+    const auto docRes = reader.readDocument(kvRoot);
+    if (!docRes.isSuccess()) {
+        return;
+    }
+
+    const Core::KeyValues::KeyValuesNode* propData = findKvSectionRecursive(kvRoot, u"prop_data");
+    if (propData && !propData->children().empty()) {
         out += QStringLiteral("\t\t\t{\n\t\t\t\t_class = \"GameDataList\"\n\t\t\t\tchildren = \n\t\t\t\t[\n");
         out += QStringLiteral("\t\t\t\t\t{\n\t\t\t\t\t\t_class = \"GenericGameData\"\n");
         out += QStringLiteral("\t\t\t\t\t\tgame_class = \"prop_data\"\n");
         out += QStringLiteral("\t\t\t\t\t\tgame_keys = \n\t\t\t\t\t\t{\n");
 
-        for (const auto& ch : propData->children) {
-            if (ch.isBlock || ch.key.isEmpty()) {
+        for (const auto& ch : propData->children()) {
+            if (ch.isSection() || ch.name().isEmpty()) {
                 continue;
             }
-            const QString keyLow = ch.key.toLower();
-            const QString valTrim = ch.value.trimmed();
+            const QString keyLow = ch.name().toLower();
+            const QString valTrim = ch.value().trimmed();
             if (keyLow == QStringLiteral("allowstatic") || keyLow == QStringLiteral("bakelighting") ||
                 keyLow == QStringLiteral("spawn_motion_disabled")) {
                 const bool b = (valTrim == QStringLiteral("1") || valTrim.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0);
@@ -1048,7 +884,7 @@ void writeGameDataAndBreakPieces(QString& out, const ModelAsset& asset) {
                     out += QStringLiteral("\t\t\t\t\t\t\t%1 = \"%2\"\n").arg(keyLow, escapeKv3(valTrim));
                 }
             } else {
-                out += QStringLiteral("\t\t\t\t\t\t\t%1 = \"%2\"\n").arg(escapeKv3(ch.key), escapeKv3(valTrim));
+                out += QStringLiteral("\t\t\t\t\t\t\t%1 = \"%2\"\n").arg(escapeKv3(ch.name()), escapeKv3(valTrim));
             }
         }
 
@@ -1057,20 +893,20 @@ void writeGameDataAndBreakPieces(QString& out, const ModelAsset& asset) {
     }
 
     // Parse "break" entries inside $keyvalues (each "break { model ... fadetime ... }" block)
-    QVector<const S1KvNode*> breakBlocks;
-    auto collectBreaks = [&](auto& self, const QVector<S1KvNode>& nodes) -> void {
-        for (const auto& n : nodes) {
-            if (!n.isBlock) {
+    QVector<const Core::KeyValues::KeyValuesNode*> breakBlocks;
+    auto collectBreaks = [&](auto& self, const Core::KeyValues::KeyValuesNode& parent) -> void {
+        for (const auto& n : parent.children()) {
+            if (!n.isSection()) {
                 continue;
             }
-            if (n.key.compare(QStringLiteral("break"), Qt::CaseInsensitive) == 0) {
+            if (n.name().compare(QStringLiteral("break"), Qt::CaseInsensitive) == 0) {
                 breakBlocks.push_back(&n);
             } else {
-                self(self, n.children);
+                self(self, n);
             }
         }
     };
-    collectBreaks(collectBreaks, kvNodes);
+    collectBreaks(collectBreaks, kvRoot);
 
     if (!breakBlocks.isEmpty()) {
         out += QStringLiteral("\t\t\t{\n\t\t\t\t_class = \"BreakPieceList\"\n\t\t\t\tchildren = \n\t\t\t\t[\n");
@@ -1079,28 +915,20 @@ void writeGameDataAndBreakPieces(QString& out, const ModelAsset& asset) {
             float fadeTime = 0.0f;
             bool isRagdoll = false;
             QString placementBone;
-            for (const auto& ch : bb->children) {
-                if (ch.isBlock) {
+            for (const auto& ch : bb->children()) {
+                if (ch.isSection()) {
                     continue;
                 }
-                const QString k = ch.key.toLower();
+                const QString k = ch.name().toLower();
                 if (k == QStringLiteral("model")) {
-                    pieceModel = normalizeRelPath(ch.value.trimmed());
-                    if (!pieceModel.startsWith(QStringLiteral("models/"), Qt::CaseInsensitive)) {
-                        pieceModel.prepend(QStringLiteral("models/"));
-                    }
-                    if (pieceModel.endsWith(QStringLiteral(".mdl"), Qt::CaseInsensitive)) {
-                        pieceModel.chop(4);
-                        pieceModel += QStringLiteral(".vmdl");
-                    } else if (!pieceModel.endsWith(QStringLiteral(".vmdl"), Qt::CaseInsensitive)) {
-                        pieceModel += QStringLiteral(".vmdl");
-                    }
+                    const QString stripped = Domain::Asset::AssetPath::replaceExtension(ch.value(), {});
+                    pieceModel = Domain::Asset::AssetPath::normalizeAssetRelativePath(stripped, u"models/", u".vmdl");
                 } else if (k == QStringLiteral("fadetime")) {
-                    fadeTime = ch.value.toFloat();
+                    fadeTime = ch.value().toFloat();
                 } else if (k == QStringLiteral("ragdoll")) {
-                    isRagdoll = (ch.value.trimmed() == QStringLiteral("1"));
+                    isRagdoll = (ch.value().trimmed() == QStringLiteral("1"));
                 } else if (k == QStringLiteral("placementbone")) {
-                    placementBone = ch.value.trimmed();
+                    placementBone = ch.value().trimmed();
                 }
             }
             if (pieceModel.isEmpty()) {
@@ -1180,20 +1008,15 @@ Core::Result<void> ModelVmdlWriter::writeVmdl(
                 QCoreApplication::translate("ModelVmdlWriter", "VMDL output path is empty")));
     }
 
-    Core::Error::ExecutionContext ctx{
-        .stage = QStringLiteral("Writing modeldoc41 VMDL file"),
-        .resourcePath = request.asset ? request.asset->canonicalModelPath : QString(),
-        .targetPath = outPath.toString(),
-    };
-
-    return Core::Error::ExecutionGuard::guard([&]() -> Core::Result<void> {
-        auto built = buildVmdlText(request);
-        if (!built.isSuccess()) {
-            return Core::Result<void>::failure(built.error(), built.message());
-        }
-        Core::FileSystem::AtomicFile::writeAtomic(outPath.toString(), built.value().toUtf8(), expectedBaseDir);
-        return Core::Result<void>::success();
-    }, ctx, QCoreApplication::translate("ModelVmdlWriter", "Failed to write modeldoc41 VMDL file"));
+    auto built = buildVmdlText(request);
+    if (!built.isSuccess()) {
+        return Core::Result<void>::failure(built.error(), built.message());
+    }
+    return Core::KeyValues::Kv3Writer::writeTextToFile(
+        built.value(),
+        outPath,
+        expectedBaseDir,
+        QStringLiteral("Writing modeldoc41 VMDL file"));
 }
 
 } // namespace Domain::Model

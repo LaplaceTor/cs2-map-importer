@@ -39,6 +39,15 @@ public:
                                                const std::function<void(float)>& progress = {});
 
     /**
+     * @brief Applies separable Horizontal + Vertical blur passes.
+     *        Returns a copy of @p source untouched when @p samples <= 0.
+     */
+    static Core::Result<TextureImage> blurSeparable(
+        const TextureImage& source, int samples, float spreadTexels, float contrast,
+        const Core::Async::CancellationToken& token,
+        const std::function<void(float)>& progress = {});
+
+    /**
      * @brief The 7-band frequency pyramid shared by height/normal/edge
      *        generation: band 0 is the source itself, bands 1..6 are the
      *        cascading blurs with the canonical spread chain.

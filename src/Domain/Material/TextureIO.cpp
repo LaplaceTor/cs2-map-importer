@@ -14,52 +14,93 @@
 #include "Core/Error/ExecutionGuard.h"
 #include "Core/FileSystem/AtomicFile.h"
 #include "Core/FileSystem/FileSystem.h"
+#include "Domain/Material/ColorSpace.h"
 #include "Domain/Material/TgaCodec.h"
 #include "Domain/Material/VtfCodec.h"
 
 namespace {
 
-/**
- * @brief sRGB EOTF (decode): 8-bit container values -> linear light floats.
- *        Matches the piecewise transfer the GPU applies when sampling an
- *        sRGB texture.
- */
-float srgbDecodeChannel(unsigned char encoded)
-{
-    static const std::array<float, 256> kLut = [] {
-        std::array<float, 256> table{};
-        for (std::size_t i = 0; i < table.size(); ++i) {
-            const float c = static_cast<float>(i) / 255.0f;
-            table[i] = c <= 0.04045f
-                ? (c / 12.92f)
-                : std::pow((c + 0.055f) / 1.055f, 2.4f);
-        }
-        return table;
-    }();
-    return kLut[encoded];
-}
+using Domain::Material::ColorSpace::quantizeLinear;
+using Domain::Material::ColorSpace::srgbDecodeByte;
+using Domain::Material::ColorSpace::srgbEncodeFloat;
 
-/**
- * @brief sRGB OETF (encode): linear light float -> container value.
- */
-unsigned char srgbEncodeChannel(float linear)
-{
-    const float c = std::clamp(linear, 0.0f, 1.0f);
-    const float encoded = c <= 0.0031308f
-        ? c * 12.92f
-        : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
-    return static_cast<unsigned char>(std::lround(encoded * 255.0f));
-}
-
-unsigned char quantizeLinear(float value)
-{
-    const float clamped = std::clamp(value, 0.0f, 1.0f);
-    return static_cast<unsigned char>(std::lround(clamped * 255.0f));
-}
+inline float srgbDecodeChannel(unsigned char encoded) noexcept { return srgbDecodeByte(encoded); }
+inline unsigned char srgbEncodeChannel(float linear) noexcept { return srgbEncodeFloat(linear); }
 
 QString lowerCaseExtensionOf(const Core::Path::FilesystemPath& path)
 {
     return path.extension().toLower();
+}
+
+QImage encodeTextureToQImage(const Domain::Material::TextureImage& image, bool srgbEncode, bool preserveChannelLayout)
+{
+    const int width = image.width();
+    const int height = image.height();
+    const int channels = image.channelCount();
+
+    QImage::Format fmt = QImage::Format_RGBA8888;
+    if (preserveChannelLayout) {
+        if (channels == 1) {
+            fmt = QImage::Format_Grayscale8;
+        } else if (channels == 3) {
+            fmt = QImage::Format_RGB888;
+        }
+    }
+
+    QImage out(width, height, fmt);
+    if (out.isNull()) {
+        return {};
+    }
+
+    const float* p0 = image.planeData(0);
+    const float* p1 = channels >= 2 ? image.planeData(1) : nullptr;
+    const float* p2 = channels >= 3 ? image.planeData(2) : nullptr;
+    const float* p3 = channels >= 4 ? image.planeData(3) : nullptr;
+    auto encodeComp = [srgbEncode](float value) noexcept {
+        return srgbEncode ? srgbEncodeChannel(value) : quantizeLinear(value);
+    };
+
+    for (int y = 0; y < height; ++y) {
+        auto* row = out.scanLine(y);
+        const qsizetype rowStart = static_cast<qsizetype>(y) * width;
+        if (fmt == QImage::Format_Grayscale8) {
+            for (int x = 0; x < width; ++x) {
+                row[x] = encodeComp(p0[rowStart + x]);
+            }
+        } else if (fmt == QImage::Format_RGB888) {
+            for (int x = 0; x < width; ++x) {
+                const qsizetype idx = rowStart + x;
+                auto* pixel = row + x * 3;
+                pixel[0] = encodeComp(p0[idx]);
+                pixel[1] = encodeComp(p1[idx]);
+                pixel[2] = encodeComp(p2[idx]);
+            }
+        } else {
+            for (int x = 0; x < width; ++x) {
+                const qsizetype idx = rowStart + x;
+                auto* pixel = row + x * 4;
+                if (channels == 1) {
+                    const unsigned char v = encodeComp(p0[idx]);
+                    pixel[0] = v;
+                    pixel[1] = v;
+                    pixel[2] = v;
+                    pixel[3] = 255u;
+                } else if (channels == 2) {
+                    pixel[0] = encodeComp(p0[idx]);
+                    pixel[1] = encodeComp(p1[idx]);
+                    pixel[2] = 0u;
+                    pixel[3] = 255u;
+                } else {
+                    pixel[0] = encodeComp(p0[idx]);
+                    pixel[1] = encodeComp(p1[idx]);
+                    pixel[2] = encodeComp(p2[idx]);
+                    // Alpha travels raw; it is not color-managed.
+                    pixel[3] = p3 != nullptr ? quantizeLinear(p3[idx]) : 255u;
+                }
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace
@@ -209,51 +250,12 @@ Core::Result<QImage> TextureIO::toQImage(const TextureImage& image, bool srgbEnc
             QCoreApplication::translate("TextureIO", "texture image is not valid"));
     }
 
-    const int width = image.width();
-    const int height = image.height();
-    const int channels = image.channelCount();
-    QImage out(width, height, QImage::Format_RGBA8888);
+    QImage out = encodeTextureToQImage(image, srgbEncode, false);
     if (out.isNull()) {
         return Core::Result<QImage>::failure(
             Core::Error::ErrorCode::OperationFailed,
             QCoreApplication::translate("TextureIO", "failed to allocate RGBA8888 image"));
     }
-
-    const float* p0 = image.planeData(0);
-    const float* p1 = channels >= 2 ? image.planeData(1) : nullptr;
-    const float* p2 = channels >= 3 ? image.planeData(2) : nullptr;
-    const float* p3 = channels >= 4 ? image.planeData(3) : nullptr;
-    auto encodeComp = [srgbEncode](float value) noexcept {
-        return srgbEncode ? srgbEncodeChannel(value) : quantizeLinear(value);
-    };
-
-    for (int y = 0; y < height; ++y) {
-        auto* row = out.scanLine(y);
-        const qsizetype rowStart = static_cast<qsizetype>(y) * width;
-        for (int x = 0; x < width; ++x) {
-            const qsizetype idx = rowStart + x;
-            auto* pixel = row + x * 4;
-            if (channels == 1) {
-                const unsigned char v = encodeComp(p0[idx]);
-                pixel[0] = v;
-                pixel[1] = v;
-                pixel[2] = v;
-                pixel[3] = 255u;
-            } else if (channels == 2) {
-                pixel[0] = encodeComp(p0[idx]);
-                pixel[1] = encodeComp(p1[idx]);
-                pixel[2] = 0u;
-                pixel[3] = 255u;
-            } else {
-                pixel[0] = encodeComp(p0[idx]);
-                pixel[1] = encodeComp(p1[idx]);
-                pixel[2] = encodeComp(p2[idx]);
-                // Alpha travels raw; it is not color-managed.
-                pixel[3] = p3 != nullptr ? quantizeLinear(p3[idx]) : 255u;
-            }
-        }
-    }
-
     return Core::Result<QImage>::success(std::move(out));
 }
 
@@ -281,42 +283,7 @@ Core::Result<void> TextureIO::writeTexture(const Core::Path::FilesystemPath& pat
             path.toString());
     }
 
-    const int width = image.width();
-    const int height = image.height();
-    const int channels = image.channelCount();
-
-    QImage target;
-    if (channels == 1) {
-        target = QImage(width, height, QImage::Format_Grayscale8);
-    } else if (channels == 3) {
-        target = QImage(width, height, QImage::Format_RGB888);
-    } else {
-        target = QImage(width, height, QImage::Format_RGBA8888);
-    }
-
-    for (int y = 0; y < height; ++y) {
-        auto* row = target.scanLine(y);
-        for (int x = 0; x < width; ++x) {
-            if (channels == 1) {
-                const float value = image.at(0, x, y);
-                row[x] = srgbEncode ? srgbEncodeChannel(value) : quantizeLinear(value);
-            } else {
-                auto* pixel = row + x * (channels == 3 ? 3 : 4);
-                for (int c = 0; c < channels; ++c) {
-                    const float value = image.at(c, x, y);
-                    pixel[c] = srgbEncode ? srgbEncodeChannel(value) : quantizeLinear(value);
-                }
-                if (channels == 2) {
-                    pixel[2] = 0u;
-                    pixel[3] = 255u;
-                } else if (channels == 4) {
-                    // Alpha travels raw; it is not color-managed.
-                    pixel[3] = quantizeLinear(image.at(3, x, y));
-                }
-            }
-        }
-    }
-
+    QImage target = encodeTextureToQImage(image, srgbEncode, true);
     return writeImage(path, target, expectedBaseDir);
 }
 

@@ -16,6 +16,7 @@
 #include <QHash>
 #include <QLatin1Char>
 
+#include "Core/Binary/BinaryReader.h"
 #include "Core/Error/ExecutionGuard.h"
 #include "Domain/Package/Internal/BspPakZipReader.h"
 
@@ -107,15 +108,10 @@ QString deriveVpkBasePrefix(const QString& effectivePath) {
 }
 
 bool readExactFromFile(QFile& file, char* dest, qint64 byteCount) {
-    qint64 totalRead = 0;
-    while (totalRead < byteCount) {
-        const qint64 chunk = file.read(dest + totalRead, byteCount - totalRead);
-        if (chunk <= 0) {
-            return false;
-        }
-        totalRead += chunk;
+    if (byteCount < 0) {
+        return false;
     }
-    return true;
+    return Core::Binary::readExactFromDevice(file, reinterpret_cast<std::byte*>(dest), static_cast<std::size_t>(byteCount));
 }
 
 struct VpkEntryRecord {

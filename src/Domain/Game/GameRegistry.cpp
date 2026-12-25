@@ -243,6 +243,39 @@ const GameDefinition* GameRegistry::findById(const QString& id) {
     return nullptr;
 }
 
+const GameDefinition* GameRegistry::findByNameOrAlias(const QString& nameOrAlias) {
+    const QString trimmed = nameOrAlias.trimmed();
+    if (trimmed.isEmpty()) {
+        return nullptr;
+    }
+    const auto& defs = buildDefinitions();
+    for (const auto& def : defs) {
+        if (def.id.compare(trimmed, Qt::CaseInsensitive) == 0 ||
+            def.displayName.compare(trimmed, Qt::CaseInsensitive) == 0 ||
+            (!def.expectedGameTitle.isEmpty() && def.expectedGameTitle.compare(trimmed, Qt::CaseInsensitive) == 0) ||
+            (!def.defaultFolderName.isEmpty() && def.defaultFolderName.compare(trimmed, Qt::CaseInsensitive) == 0) ||
+            (!def.modSubdirectory.isEmpty() && def.modSubdirectory.compare(trimmed, Qt::CaseInsensitive) == 0)) {
+            return &def;
+        }
+        for (const QString& alias : def.titleAliases) {
+            if (alias.compare(trimmed, Qt::CaseInsensitive) == 0) {
+                return &def;
+            }
+        }
+    }
+    return nullptr;
+}
+
+QStringList GameRegistry::displayNamesForEngine(EngineType engine) {
+    QStringList names;
+    for (const auto& def : buildDefinitions()) {
+        if (def.engine == engine) {
+            names.append(def.displayName);
+        }
+    }
+    return names;
+}
+
 const GameDefinition* GameRegistry::findByAppId(int appId) {
     if (appId <= 0) return nullptr;
     const auto& defs = buildDefinitions();

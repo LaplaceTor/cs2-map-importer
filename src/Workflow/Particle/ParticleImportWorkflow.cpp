@@ -1,4 +1,9 @@
 #include "Workflow/Particle/ParticleImportWorkflow.h"
+#include "Core/Binary/BinaryReader.h"
+#include "Workflow/Common/ArtifactRollbackTracker.h"
+#include "Workflow/Common/MultiSourceAssetReader.h"
+#include "Workflow/Common/ResourceCompileHelper.h"
+#include "Workflow/Common/VtexAssetExporter.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -79,13 +84,7 @@ constexpr int kMaxCascadeDepth = 16;
 
 QString sanitizeFileStem(const QString& rawName)
 {
-    QString cleaned = Core::Path::PathUtils::sanitizeFilename(rawName.trimmed(), QStringLiteral("_"));
-    cleaned.replace(QLatin1Char(' '), QLatin1Char('_'));
-    cleaned = cleaned.toLower();
-    if (cleaned.isEmpty()) {
-        return QStringLiteral("unnamed");
-    }
-    return cleaned;
+    return Core::Path::PathUtils::sanitizeIdentifier(rawName).toLower();
 }
 
 bool readDiskFileBytes(const FilesystemPath& path, QByteArray& outBytes)
@@ -98,62 +97,14 @@ bool readDiskFileBytes(const FilesystemPath& path, QByteArray& outBytes)
     return true;
 }
 
-QByteArray bytesFromStdVector(const std::vector<std::byte>& vec)
+inline std::span<const std::byte> asByteSpan(const QByteArray& bytes) noexcept
 {
-    if (vec.empty()) {
-        return {};
-    }
-    QByteArray out(static_cast<qsizetype>(vec.size()), Qt::Uninitialized);
-    std::memcpy(out.data(), vec.data(), vec.size());
-    return out;
-}
-
-std::span<const std::byte> asByteSpan(const QByteArray& bytes) noexcept
-{
-    return std::span<const std::byte>(
-        reinterpret_cast<const std::byte*>(bytes.constData()),
-        static_cast<std::size_t>(bytes.size()));
-}
-
-bool hasNonOpaqueAlpha(const QImage& image)
-{
-    if (image.isNull() || !image.hasAlphaChannel()) {
-        return false;
-    }
-    const QImage rgba = (image.format() == QImage::Format_RGBA8888)
-        ? image
-        : image.convertToFormat(QImage::Format_RGBA8888);
-    const int width = rgba.width();
-    const int height = rgba.height();
-    for (int y = 0; y < height; ++y) {
-        const uchar* scan = rgba.constScanLine(y);
-        for (int x = 0; x < width; ++x) {
-            if (scan[x * 4 + 3] < 255) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-Core::Result<void> writeUtf8Atomic(
-    const FilesystemPath& destPath,
-    const QString& text,
-    const FilesystemPath& expectedBaseDir)
-{
-    const Core::Error::ExecutionContext execCtx{
-        .stage = QStringLiteral("Writing particle asset file"),
-        .targetPath = destPath.toString()
-    };
-    return Core::Error::ExecutionGuard::guard([&]() -> Core::Result<void> {
-        Core::FileSystem::AtomicFile::writeAtomic(destPath.toString(), text.toUtf8(), expectedBaseDir);
-        return Core::Result<void>::success();
-    }, execCtx);
+    return Core::Binary::asByteSpan(bytes);
 }
 
 QString normalizeSearchRootKey(const FilesystemPath& path)
 {
-    return QDir::cleanPath(QDir::fromNativeSeparators(path.absolutePath().toString())).toLower();
+    return Domain::Package::VpkIndex::normalizeArchivePathKey(path);
 }
 
 /**
@@ -315,10 +266,6 @@ QString computeTargetVpcfRelPath(const QString& sourcePcfPathOrVirtual, const QS
     return AssetPath::normalizeAssetRelativePath(rawRel, u"particles/", u".vpcf");
 }
 
-/**
- * @brief Reads a game-relative asset into memory following Source 1 priority order:
- *        localSearchRoots -> extraPackArchives -> AssetLocateStrategy(searchTargets + vpkIndex).
- */
 Core::Result<QByteArray> readAssetBytes(
     const QString& rawRelPath,
     const std::vector<FilesystemPath>& localSearchRoots,
@@ -328,79 +275,16 @@ Core::Result<QByteArray> readAssetBytes(
     const Domain::Package::VpkIndex* vpkIndex,
     const Core::Async::CancellationToken& token)
 {
-    if (token.isCancelled()) {
-        return Core::Result<QByteArray>::cancelled();
-    }
-
-    const QString relPath = AssetLocateStrategy::normalizeRelativePath(rawRelPath);
-    if (relPath.isEmpty()) {
-        return Core::Result<QByteArray>::failure(
-            Core::Error::ErrorCode::InvalidPath,
-            QCoreApplication::translate("ParticleImportWorkflow", "Empty asset relative path."));
-    }
-
-    for (const auto& root : localSearchRoots) {
-        if (token.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        const auto candidate = root.resolveBelow(relPath);
-        if (candidate.has_value() && Core::FileSystem::FileSystem::isFile(candidate->toString())) {
-            QByteArray data;
-            if (readDiskFileBytes(*candidate, data)) {
-                return Core::Result<QByteArray>::success(std::move(data));
-            }
-        }
-    }
-
-    for (const auto& packPath : extraPackArchives) {
-        if (token.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        auto archRes = pool.getOrOpen(packPath, token);
-        if (archRes.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        if (archRes.isSuccess() && archRes.value()) {
-            auto entryRes = archRes.value()->readEntry(relPath);
-            if (entryRes.isSuccess()) {
-                return Core::Result<QByteArray>::success(bytesFromStdVector(entryRes.value()));
-            }
-        }
-    }
-
-    auto locRes = AssetLocateStrategy::locate(relPath, searchTargets, pool, vpkIndex, nullptr, token);
-    if (locRes.isCancelled()) {
-        return Core::Result<QByteArray>::cancelled();
-    }
-    if (locRes.isFailure()) {
-        return Core::Result<QByteArray>::failure(locRes.error());
-    }
-
-    const auto& outcome = locRes.value();
-    if (outcome.kind == AssetMatchKind::LooseFile && outcome.location.has_value()) {
-        QByteArray data;
-        if (readDiskFileBytes(outcome.location->looseFilePath, data)) {
-            return Core::Result<QByteArray>::success(std::move(data));
-        }
-    } else if (outcome.kind == AssetMatchKind::PackEntry && outcome.location.has_value()) {
-        auto archRes = pool.getOrOpen(outcome.location->sourceTargetPath, token);
-        if (archRes.isCancelled()) {
-            return Core::Result<QByteArray>::cancelled();
-        }
-        if (archRes.isSuccess() && archRes.value()) {
-            auto entryRes = archRes.value()->readEntry(outcome.location->relativePath);
-            if (entryRes.isSuccess()) {
-                return Core::Result<QByteArray>::success(bytesFromStdVector(entryRes.value()));
-            }
-            return Core::Result<QByteArray>::failure(entryRes.error());
-        }
-        return Core::Result<QByteArray>::failure(archRes.error());
-    }
-
-    return Core::Result<QByteArray>::failure(
-        Core::Error::ErrorCode::EntryNotFound,
-        QCoreApplication::translate("ParticleImportWorkflow", "Asset not found: %1").arg(relPath),
-        relPath);
+    Common::MultiSourceAssetReader reader(
+        Common::MultiSourceAssetReaderConfig{
+            .localSearchRoots = &localSearchRoots,
+            .extraPackArchives = &extraPackArchives,
+            .searchTargets = &searchTargets,
+            .vpkIndex = vpkIndex,
+        },
+        pool,
+        token);
+    return reader.readBytes(rawRelPath);
 }
 
 QStringList collectSystemDependencies(const PcfSystemDefinition& sys)
@@ -573,7 +457,7 @@ public:
                 if (!entryRes.isSuccess()) {
                     continue;
                 }
-                bytes = bytesFromStdVector(entryRes.value());
+                bytes = Core::Binary::toQByteArray(entryRes.value());
             }
 
             auto parseRes = PcfParser::parse(asByteSpan(bytes), cand.relativePcfPath);
@@ -746,10 +630,6 @@ void registerMaterialVariants(
     }
 }
 
-/**
- * @brief Best-effort removal of half-finished artifacts left behind by a cancelled
- *        or fully failed workflow across both content/csgo_addons and game/csgo_addons.
- */
 void cleanupGeneratedArtifacts(
     const QStringList& createdContentFiles,
     const QStringList& compiledGameFiles,
@@ -757,57 +637,11 @@ void cleanupGeneratedArtifacts(
     const FilesystemPath& gameAddonDir,
     const Common::ImportContext& context)
 {
-    int removed = 0;
-    QSet<QString> removedPaths;
-
-    auto removeIfWithin = [&](const QString& path, const FilesystemPath& expectedBaseDir) {
-        const QString key = QDir::cleanPath(path).toLower();
-        if (key.isEmpty() || removedPaths.contains(key)) {
-            return;
-        }
-        if (!expectedBaseDir.isEmpty() && !FilesystemPath(path).isSubpathOf(expectedBaseDir)) {
-            context.warning(QCoreApplication::translate(
-                "ParticleImportWorkflow",
-                "Skipping cleanup of artifact outside expected base directory: %1").arg(path));
-            return;
-        }
-        QFile file(path);
-        if (file.exists()) {
-            if (file.remove()) {
-                removedPaths.insert(key);
-                ++removed;
-            } else {
-                context.warning(QCoreApplication::translate(
-                    "ParticleImportWorkflow",
-                    "Failed to clean up generated artifact: %1 (%2)")
-                    .arg(path, file.errorString()));
-            }
-        }
-    };
-
-    for (auto it = compiledGameFiles.crbegin(); it != compiledGameFiles.crend(); ++it) {
-        removeIfWithin(*it, gameAddonDir);
+    Common::ArtifactRollbackTracker tracker(contentAddonDir, gameAddonDir);
+    for (const QString& f : createdContentFiles) {
+        tracker.recordCreatedFile(f);
     }
-
-    for (auto it = createdContentFiles.crbegin(); it != createdContentFiles.crend(); ++it) {
-        const QString& contentPath = *it;
-        if (!contentAddonDir.isEmpty() && !gameAddonDir.isEmpty()) {
-            const auto relOpt = AssetPath::fromFilesystemPath(contentAddonDir, FilesystemPath(contentPath));
-            if (relOpt.has_value()) {
-                const auto compiledOpt = gameAddonDir.resolveBelow(relOpt->toString() + QStringLiteral("_c"));
-                if (compiledOpt.has_value()) {
-                    removeIfWithin(compiledOpt->toString(), gameAddonDir);
-                }
-            }
-        }
-        removeIfWithin(contentPath, contentAddonDir);
-    }
-
-    if (removed > 0) {
-        context.info(QCoreApplication::translate(
-            "ParticleImportWorkflow",
-            "Cleaned up %1 half-finished artifact(s) after cancelled/failed import").arg(removed));
-    }
+    tracker.rollback(context, compiledGameFiles);
 }
 
 struct ExportSystemEntry {
@@ -840,14 +674,18 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
             QCoreApplication::translate("ParticleImportWorkflow", "CS2 base directory and addon name are required"));
     }
 
-    const FilesystemPath contentAddonDir =
-        options.cs2BaseDir / QStringLiteral("content/csgo_addons") / trimmedAddon;
+    const FilesystemPath contentAddonDir = options.destContentDir.isEmpty()
+        ? Domain::Tool::Cs2PathLayout::addonContentDirectory(options.cs2BaseDir, trimmedAddon)
+        : options.destContentDir;
     const FilesystemPath gameAddonDir =
-        options.cs2BaseDir / QStringLiteral("game/csgo_addons") / trimmedAddon;
+        Domain::Tool::Cs2PathLayout::addonGameDirectory(options.cs2BaseDir, trimmedAddon);
 
-    const std::vector<SearchTarget> searchTargets = buildSearchTargets(options);
+    const std::vector<SearchTarget> searchTargets = options.searchTargets.empty()
+        ? buildSearchTargets(options)
+        : options.searchTargets;
     const std::vector<FilesystemPath> localSearchRoots = buildLocalSearchRoots(options, searchTargets);
-    PackArchivePool pool;
+    PackArchivePool localPool;
+    PackArchivePool& pool = options.archivePool ? *options.archivePool : localPool;
 
     ParticleImportWorkflowResult workflowResult;
     QStringList createdFiles;
@@ -1181,226 +1019,29 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
             return Core::Result<void>::failure(vtfRes.error());
         }
 
-        const QByteArray& vtfBytes = vtfRes.value();
-        const auto vtfSpan = asByteSpan(vtfBytes);
-        auto headerRes = VtfCodec::readHeaderFromMemory(vtfSpan, vtfRelPath);
-        if (headerRes.isFailure()) {
+        Common::VtexExportRequest exportReq;
+        exportReq.vtfBytes = vtfRes.value();
+        exportReq.sourceVtfLabel = vtfRelPath;
+        exportReq.targetVtexRelPath = targetVtexRelPath;
+        exportReq.destContentDir = contentAddonDir;
+        exportReq.isNormalMap = isNormalMap;
+        exportReq.subrectCrop = subrectCrop;
+
+        auto exportRes = Common::VtexAssetExporter::exportFromVtfBytes(exportReq, context.token());
+        if (exportRes.isCancelled()) {
+            return Core::Result<void>::cancelled();
+        }
+        if (exportRes.isFailure()) {
             handledVtexKeys.insert(targetVtexRelPath, false);
-            return Core::Result<void>::failure(headerRes.error());
+            return Core::Result<void>::failure(exportRes.error(), exportRes.message());
         }
 
-        const VtfHeaderInfo header = headerRes.value();
-        const QString stemRelPath = AssetPath::replaceExtension(targetVtexRelPath, {});
-        const QString stemFileName = QFileInfo(stemRelPath).fileName();
-
-        QString vtexInputRelPath;
-        bool hasAlpha = header.hasAlphaChannel;
-        bool handled = false;
-
-        // Subrect crop -> single cropped PNG
-        if (subrectCrop.has_value()) {
-            auto sliceRes = VtfCodec::readSlice(vtfSpan, {}, vtfRelPath);
-            if (sliceRes.isFailure()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(sliceRes.error());
-            }
-            const QImage& fullImg = sliceRes.value();
-            const QRect clamped = QRect(0, 0, fullImg.width(), fullImg.height()).intersected(*subrectCrop);
-            const QImage outImg = clamped.isValid() ? fullImg.copy(clamped) : fullImg;
-            hasAlpha = hasNonOpaqueAlpha(outImg);
-
-            const QString pngRel = stemRelPath + QStringLiteral(".png");
-            const auto pngAbsOpt = contentAddonDir.resolveBelow(pngRel);
-            if (!pngAbsOpt.has_value()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(
-                    Core::Error::ErrorCode::InvalidPath,
-                    QCoreApplication::translate("ParticleImportWorkflow", "Invalid texture output path: %1").arg(pngRel));
-            }
-            auto writeRes = TextureIO::writeImage(*pngAbsOpt, outImg, contentAddonDir);
-            if (writeRes.isFailure()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(writeRes.error());
-            }
-            createdFiles.append(pngAbsOpt->toString());
-            vtexInputRelPath = pngRel;
-            handled = true;
+        const auto& out = exportRes.value();
+        for (const QString& genPath : out.generatedFiles) {
+            createdFiles.append(genPath);
         }
-
-        // VTF_RSRC_SHEET sprite atlas -> PNG + .mks
-        if (!handled && !isNormalMap && header.hasSheetResource) {
-            auto sheetRes = VtfCodec::readSheetFromMemory(vtfSpan, vtfRelPath);
-            if (sheetRes.isSuccess() && sheetRes.value().has_value() && !sheetRes.value()->sequences.empty()) {
-                auto sliceRes = VtfCodec::readSlice(vtfSpan, {}, vtfRelPath);
-                if (sliceRes.isFailure()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(sliceRes.error());
-                }
-                const QImage& sheetImg = sliceRes.value();
-                hasAlpha = hasNonOpaqueAlpha(sheetImg);
-
-                const QString pngRel = stemRelPath + QStringLiteral(".png");
-                const auto pngAbsOpt = contentAddonDir.resolveBelow(pngRel);
-                const QString mksRel = stemRelPath + QStringLiteral(".mks");
-                const auto mksAbsOpt = contentAddonDir.resolveBelow(mksRel);
-                if (!pngAbsOpt.has_value() || !mksAbsOpt.has_value()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(
-                        Core::Error::ErrorCode::InvalidPath,
-                        QCoreApplication::translate("ParticleImportWorkflow", "Invalid sheet output path: %1").arg(mksRel));
-                }
-
-                auto pngWriteRes = TextureIO::writeImage(*pngAbsOpt, sheetImg, contentAddonDir);
-                if (pngWriteRes.isFailure()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(pngWriteRes.error());
-                }
-                createdFiles.append(pngAbsOpt->toString());
-
-                auto mksRes = VtexBuilder::buildSheetMks(
-                    stemFileName + QStringLiteral(".png"),
-                    sheetImg.width(),
-                    sheetImg.height(),
-                    *sheetRes.value());
-                if (mksRes.isFailure()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(mksRes.error());
-                }
-
-                auto mksWriteRes = writeUtf8Atomic(*mksAbsOpt, mksRes.value(), contentAddonDir);
-                if (mksWriteRes.isFailure()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(mksWriteRes.error());
-                }
-                createdFiles.append(mksAbsOpt->toString());
-                vtexInputRelPath = mksRel;
-                handled = true;
-            }
-        }
-
-        // Multi-frame VTF -> per-frame PNGs + .mks
-        if (!handled && !isNormalMap && header.frameCount > 1) {
-            QStringList frameFileNames;
-            frameFileNames.reserve(header.frameCount);
-            hasAlpha = false;
-
-            for (std::uint16_t f = 0; f < header.frameCount; ++f) {
-                if (context.isCancelled()) {
-                    return Core::Result<void>::cancelled();
-                }
-                VtfSliceSelector sel;
-                sel.frame = f;
-                auto frameRes = VtfCodec::readSlice(vtfSpan, sel, vtfRelPath);
-                if (frameRes.isFailure()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(frameRes.error());
-                }
-                const QImage& frameImg = frameRes.value();
-                if (!hasAlpha && hasNonOpaqueAlpha(frameImg)) {
-                    hasAlpha = true;
-                }
-
-                const QString frameSuffix = QStringLiteral("_%1.png").arg(f, 3, 10, QLatin1Char('0'));
-                const QString frameRel = stemRelPath + frameSuffix;
-                const auto frameAbsOpt = contentAddonDir.resolveBelow(frameRel);
-                if (!frameAbsOpt.has_value()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(
-                        Core::Error::ErrorCode::InvalidPath,
-                        QCoreApplication::translate("ParticleImportWorkflow", "Invalid frame output path: %1").arg(frameRel));
-                }
-                auto writeRes = TextureIO::writeImage(*frameAbsOpt, frameImg, contentAddonDir);
-                if (writeRes.isFailure()) {
-                    handledVtexKeys.insert(targetVtexRelPath, false);
-                    return Core::Result<void>::failure(writeRes.error());
-                }
-                createdFiles.append(frameAbsOpt->toString());
-                frameFileNames.append(stemFileName + frameSuffix);
-            }
-
-            auto mksRes = VtexBuilder::buildMultiFrameMks(frameFileNames, true);
-            if (mksRes.isFailure()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(mksRes.error());
-            }
-
-            const QString mksRel = stemRelPath + QStringLiteral(".mks");
-            const auto mksAbsOpt = contentAddonDir.resolveBelow(mksRel);
-            if (!mksAbsOpt.has_value()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(
-                    Core::Error::ErrorCode::InvalidPath,
-                    QCoreApplication::translate("ParticleImportWorkflow", "Invalid MKS output path: %1").arg(mksRel));
-            }
-            auto mksWriteRes = writeUtf8Atomic(*mksAbsOpt, mksRes.value(), contentAddonDir);
-            if (mksWriteRes.isFailure()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(mksWriteRes.error());
-            }
-            createdFiles.append(mksAbsOpt->toString());
-            vtexInputRelPath = mksRel;
-            handled = true;
-        }
-
-        // Single-frame VTF -> single PNG
-        if (!handled) {
-            auto sliceRes = VtfCodec::readSlice(vtfSpan, {}, vtfRelPath);
-            if (sliceRes.isFailure()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(sliceRes.error());
-            }
-            const QImage& img = sliceRes.value();
-            hasAlpha = hasNonOpaqueAlpha(img);
-
-            const QString pngRel = stemRelPath + QStringLiteral(".png");
-            const auto pngAbsOpt = contentAddonDir.resolveBelow(pngRel);
-            if (!pngAbsOpt.has_value()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(
-                    Core::Error::ErrorCode::InvalidPath,
-                    QCoreApplication::translate("ParticleImportWorkflow", "Invalid texture output path: %1").arg(pngRel));
-            }
-            auto writeRes = TextureIO::writeImage(*pngAbsOpt, img, contentAddonDir);
-            if (writeRes.isFailure()) {
-                handledVtexKeys.insert(targetVtexRelPath, false);
-                return Core::Result<void>::failure(writeRes.error());
-            }
-            createdFiles.append(pngAbsOpt->toString());
-            vtexInputRelPath = pngRel;
-        }
-
-        // Build & write .vtex descriptor (preserving CLAMP_S/T, NOMIP, NOLOD via sourceVtfHeader)
-        VtexBuildRequest vtexReq;
-        vtexReq.preset = isNormalMap
-            ? VtexPreset::NormalMap2D
-            : (hasAlpha ? VtexPreset::Sprite2DAlpha : VtexPreset::Sprite2DOpaque);
-        vtexReq.inputRelativePath = vtexInputRelPath;
-        vtexReq.sourceVtfHeader = header;
-
-        auto vtexRes = VtexBuilder::buildVtex(vtexReq);
-        if (vtexRes.isFailure()) {
-            handledVtexKeys.insert(targetVtexRelPath, false);
-            return Core::Result<void>::failure(vtexRes.error());
-        }
-
-        const auto vtexAbsOpt = contentAddonDir.resolveBelow(targetVtexRelPath);
-        if (!vtexAbsOpt.has_value()) {
-            handledVtexKeys.insert(targetVtexRelPath, false);
-            return Core::Result<void>::failure(
-                Core::Error::ErrorCode::InvalidPath,
-                QCoreApplication::translate("ParticleImportWorkflow", "Invalid .vtex output path: %1").arg(targetVtexRelPath));
-        }
-
-        auto vtexWriteRes = writeUtf8Atomic(*vtexAbsOpt, vtexRes.value(), contentAddonDir);
-        if (vtexWriteRes.isFailure()) {
-            handledVtexKeys.insert(targetVtexRelPath, false);
-            return Core::Result<void>::failure(vtexWriteRes.error());
-        }
-
-        const QString vtexAbsStr = vtexAbsOpt->toString();
-        createdFiles.append(vtexAbsStr);
-        workflowResult.generatedVtexFiles.append(vtexAbsStr);
-        addFileToCompile(vtexAbsStr);
+        workflowResult.generatedVtexFiles.append(out.vtexAbsPath);
+        addFileToCompile(out.vtexAbsPath);
         workflowResult.totalTexturesExported += 1;
         handledVtexKeys.insert(targetVtexRelPath, true);
         return Core::Result<void>::success();
@@ -1777,27 +1418,16 @@ Core::Result<ParticleImportWorkflowResult> ParticleImportWorkflow::execute(
     // =========================================================================
     // Stage 5 (75% -> 100%): Single-Batch ResourceCompilerTool Compilation
     // =========================================================================
-    const int toolTimeoutMs = options.toolTimeoutMs > 0 ? options.toolTimeoutMs : 120000;
-    const FilesystemPath rcExe = options.resourceCompilerExe.isEmpty()
-        ? Domain::Tool::Cs2PathLayout::resourceCompilerExecutable(options.cs2BaseDir)
-        : options.resourceCompilerExe;
+    Common::ResourceCompileRequest rcReq;
+    rcReq.cs2BaseDir = options.cs2BaseDir;
+    rcReq.resourceCompilerExeOverride = options.resourceCompilerExe;
+    rcReq.inputFiles = filesToCompile;
+    rcReq.timeoutMs = options.toolTimeoutMs > 0 ? options.toolTimeoutMs : 120000;
+    rcReq.stepDescription = QCoreApplication::translate(
+        "ParticleImportWorkflow", "Compiling %1 generated resource(s)").arg(filesToCompile.size());
+    rcReq.stepTargetProgress = 1.0;
 
-    auto compileStepResult = context.runStep(
-        QCoreApplication::translate("ParticleImportWorkflow", "Compiling %1 generated resource(s)")
-            .arg(filesToCompile.size()),
-        1.0,
-        [&]() -> Core::Result<Domain::Tool::ResourceCompilerToolResult> {
-            Domain::Tool::ResourceCompilerOptions rcOpts;
-            rcOpts.gameDir = Domain::Tool::Cs2PathLayout::gameDirectory(options.cs2BaseDir);
-            rcOpts.inputFiles = filesToCompile;
-            rcOpts.forceCompile = true;
-            rcOpts.verbose = true;
-            rcOpts.timeoutMs = toolTimeoutMs;
-            rcOpts.cancellationToken = context.token();
-
-            return Domain::Tool::ResourceCompilerTool::compileResources(
-                rcExe, rcOpts, context.loggingContext());
-        });
+    auto compileStepResult = Common::ResourceCompileHelper::compileBatch(rcReq, context);
 
     // =========================================================================
     // Stage 6: Partial Success & Rollback Cleanup

@@ -54,11 +54,7 @@ ApplicationWindow {
             alertDialog.open()
         }
         function onLogWindowToggleRequested() {
-            logWindow.visible = !logWindow.visible
-            if (logWindow.visible) {
-                logWindow.raise()
-                logWindow.requestActivate()
-            }
+            window.toggleLogWindow()
         }
         function onMapMaterialsScanned(entries, extraPackArchives, warnings) {
             materialTab.addMapEntries(entries, extraPackArchives)
@@ -180,8 +176,19 @@ ApplicationWindow {
         }
     }
 
+    function toggleLogWindow() {
+        logWindow.visible = !logWindow.visible
+        if (logWindow.visible) {
+            logWindow.raise()
+            logWindow.requestActivate()
+        }
+    }
+
     function fileUrlToNativePath(u) {
         let s = u.toString()
+        if (window.mainController) {
+            return window.mainController.toNativePath(s)
+        }
         if (s.indexOf("file:///") === 0) {
             s = s.substring(8)
         } else if (s.indexOf("file://") === 0) {
@@ -190,18 +197,27 @@ ApplicationWindow {
         return decodeURIComponent(s).replace(/\//g, "\\")
     }
 
+    function urlsToNativePaths(urls) {
+        let strUrls = []
+        for (let i = 0; i < urls.length; ++i) {
+            strUrls.push(urls[i].toString())
+        }
+        if (window.mainController) {
+            return window.mainController.toNativePaths(strUrls)
+        }
+        let paths = []
+        for (let i = 0; i < strUrls.length; ++i) {
+            paths.push(window.fileUrlToNativePath(strUrls[i]))
+        }
+        return paths
+    }
+
     FileDialog {
         id: mapFileDialog
         title: qsTr("Select VMF or BSP Map Files")
         nameFilters: ["Map files (*.vmf *.bsp)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
-        onAccepted: {
-            let paths = []
-            for (let i = 0; i < selectedFiles.length; ++i) {
-                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
-            }
-            mapTab.addFiles(paths)
-        }
+        onAccepted: mapTab.addFiles(window.urlsToNativePaths(selectedFiles))
     }
 
     FileDialog {
@@ -209,21 +225,13 @@ ApplicationWindow {
         title: qsTr("Select Source 1 MDL Model Files")
         nameFilters: ["Model files (*.mdl)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
-        onAccepted: {
-            let paths = []
-            for (let i = 0; i < selectedFiles.length; ++i) {
-                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
-            }
-            modelTab.addFiles(paths)
-        }
+        onAccepted: modelTab.addFiles(window.urlsToNativePaths(selectedFiles))
     }
 
     FolderDialog {
         id: mdlFolderDialog
         title: qsTr("Select Model Folder")
-        onAccepted: {
-            modelTab.addFolder(window.fileUrlToNativePath(selectedFolder))
-        }
+        onAccepted: modelTab.addFolder(window.fileUrlToNativePath(selectedFolder))
     }
 
     FileDialog {
@@ -232,10 +240,7 @@ ApplicationWindow {
         nameFilters: ["Map files (*.vmf *.bsp)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            let paths = []
-            for (let i = 0; i < selectedFiles.length; ++i) {
-                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
-            }
+            let paths = window.urlsToNativePaths(selectedFiles)
             if (window.mainController && paths.length > 0) {
                 window.mainController.scanMapModels(
                     paths,
@@ -251,21 +256,13 @@ ApplicationWindow {
         title: qsTr("Select Source 1 PCF Particle Files")
         nameFilters: ["Particle files (*.pcf)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
-        onAccepted: {
-            let paths = []
-            for (let i = 0; i < selectedFiles.length; ++i) {
-                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
-            }
-            particleTab.addFiles(paths)
-        }
+        onAccepted: particleTab.addFiles(window.urlsToNativePaths(selectedFiles))
     }
 
     FolderDialog {
         id: pcfFolderDialog
         title: qsTr("Select Particle Folder")
-        onAccepted: {
-            particleTab.addFolder(window.fileUrlToNativePath(selectedFolder))
-        }
+        onAccepted: particleTab.addFolder(window.fileUrlToNativePath(selectedFolder))
     }
 
     FileDialog {
@@ -274,10 +271,7 @@ ApplicationWindow {
         nameFilters: ["BSP map files (*.bsp)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            let paths = []
-            for (let i = 0; i < selectedFiles.length; ++i) {
-                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
-            }
+            let paths = window.urlsToNativePaths(selectedFiles)
             if (window.mainController && paths.length > 0) {
                 window.mainController.scanMapParticles(paths)
             }
@@ -290,10 +284,7 @@ ApplicationWindow {
         nameFilters: ["Material files (*.vmt *.vmat)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            let paths = []
-            for (let i = 0; i < selectedFiles.length; ++i) {
-                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
-            }
+            let paths = window.urlsToNativePaths(selectedFiles)
             if (window.mainController && paths.length > 0) {
                 window.mainController.scanMaterialSources(paths)
             }
@@ -317,10 +308,7 @@ ApplicationWindow {
         nameFilters: ["Map files (*.vmf *.bsp)", "All files (*.*)"]
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            let paths = []
-            for (let i = 0; i < selectedFiles.length; ++i) {
-                paths.push(window.fileUrlToNativePath(selectedFiles[i]))
-            }
+            let paths = window.urlsToNativePaths(selectedFiles)
             if (window.mainController && paths.length > 0) {
                 window.mainController.scanMapMaterials(
                     paths,
@@ -354,7 +342,7 @@ ApplicationWindow {
         TabBar {
             id: navTabBar
             Layout.fillWidth: true
-            enabled: !(window.mainController && (window.mainController.isProcessing || window.mainController.isScanningMap || window.mainController.isScanningMaterials))
+            enabled: !(window.mainController && window.mainController.isBusy)
             currentIndex: window.mainController ? window.mainController.activeTab : 0
 
             onCurrentIndexChanged: {
@@ -716,13 +704,7 @@ ApplicationWindow {
                 text: qsTr("LOG")
                 highlighted: logWindow.visible
 
-                onClicked: {
-                    logWindow.visible = !logWindow.visible
-                    if (logWindow.visible) {
-                        logWindow.raise()
-                        logWindow.requestActivate()
-                    }
-                }
+                onClicked: window.toggleLogWindow()
             }
         }
     }

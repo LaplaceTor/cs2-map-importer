@@ -160,6 +160,44 @@ public:
         return m_value.value_or(std::forward<U>(defaultValue));
     }
 
+    /**
+     * @brief Propagates a non-success Result<T> (Cancelled / Skipped / Failure) into Result<U>.
+     */
+    template <typename U>
+    Result<U> propagateNonSuccess() const
+    {
+        if (isCancelled()) {
+            return Result<U>::cancelled(message());
+        }
+        if (isSkipped()) {
+            return Result<U>::skipped(message());
+        }
+        return Result<U>::failure(m_error, m_message);
+    }
+
+    /**
+     * @brief Maps a Result<T> value through @p fn when successful (or optionally on partial payloads).
+     */
+    template <typename Fn>
+    auto map(Fn&& fn) const -> Result<std::decay_t<decltype(fn(std::declval<const T&>()))>>
+    {
+        using U = std::decay_t<decltype(fn(std::declval<const T&>()))>;
+        if (isSuccess() && hasValue()) {
+            return Result<U>::success(fn(m_value.value()), m_message);
+        }
+        std::optional<U> mappedPartial;
+        if (hasValue()) {
+            mappedPartial = fn(m_value.value());
+        }
+        if (isCancelled()) {
+            return Result<U>::cancelled(message(), std::move(mappedPartial));
+        }
+        if (isSkipped()) {
+            return Result<U>::skipped(message(), std::move(mappedPartial));
+        }
+        return Result<U>::failure(m_error, m_message, std::move(mappedPartial));
+    }
+
 private:
     ResultStatus m_status = ResultStatus::Failure;
     std::optional<T> m_value;
@@ -247,6 +285,21 @@ public:
     Core::Error::ErrorCode errorCode() const noexcept { return m_error.code(); }
     const QString& message() const noexcept { return m_message.isEmpty() ? m_error.message() : m_message; }
     const QString& details() const noexcept { return m_error.details(); }
+
+    /**
+     * @brief Propagates a non-success Result<void> (Cancelled / Skipped / Failure) into Result<U>.
+     */
+    template <typename U>
+    Result<U> propagateNonSuccess() const
+    {
+        if (isCancelled()) {
+            return Result<U>::cancelled(message());
+        }
+        if (isSkipped()) {
+            return Result<U>::skipped(message());
+        }
+        return Result<U>::failure(m_error, m_message);
+    }
 
 private:
     ResultStatus m_status = ResultStatus::Failure;

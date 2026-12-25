@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "Domain/Game/GameInstallationResolver.h"
+#include "Domain/Tool/Cs2PathLayout.h"
 #include "Domain/Game/GameErrors.h"
 #include "Domain/Game/GameDefinition.h"
 #include "Domain/Game/GameRegistry.h"
@@ -367,7 +368,7 @@ QStringList GameInstallationResolver::listSource2Addons(const Core::Path::Filesy
     }
 
     QStringList addons;
-    QDir addonsDir(QDir(s2BasePath.toString()).filePath(QStringLiteral("content/csgo_addons")));
+    QDir addonsDir(Domain::Tool::Cs2PathLayout::contentAddonsDirectory(s2BasePath).toString());
     if (!addonsDir.exists()) {
         return addons;
     }
@@ -468,7 +469,7 @@ Core::Result<std::vector<Core::Path::FilesystemPath>> GameInstallationResolver::
             QCoreApplication::translate("GameInstallationResolver", "CS2 base path is invalid or empty"));
     }
 
-    const Core::Path::FilesystemPath giPath = cs2BasePath / QStringLiteral("game/csgo/gameinfo.gi");
+    const Core::Path::FilesystemPath giPath = Domain::Tool::Cs2PathLayout::gameInfoFile(cs2BasePath);
     if (!giPath.exists()) {
         return Core::Result<std::vector<Core::Path::FilesystemPath>>::failure(
             Core::Error::ErrorCode::FileNotFound,
@@ -510,7 +511,7 @@ Core::Result<std::vector<Core::Path::FilesystemPath>> GameInstallationResolver::
 
     // Fallback: if no Game keys matched, check default csgo and core
     if (vpkPaths.empty()) {
-        const Core::Path::FilesystemPath csgoVpk = cs2BasePath / QStringLiteral("game/csgo/pak01_dir.vpk");
+        const Core::Path::FilesystemPath csgoVpk = Domain::Tool::Cs2PathLayout::gameDirectory(cs2BasePath) / QStringLiteral("pak01_dir.vpk");
         if (csgoVpk.exists()) {
             vpkPaths.push_back(csgoVpk);
         }

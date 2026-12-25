@@ -10,24 +10,21 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QStringView>
-#include <QtZlib/zlib.h>
-#ifdef crc32
-#undef crc32
-#endif
 
+#include "Core/Binary/BinaryReader.h"
 #include "Core/Error/ErrorCode.h"
+#include "Domain/Package/Internal/BspHeader.h"
 #include "Domain/Package/Internal/Lzma1Decoder.h"
+#include "Domain/Package/Internal/ZlibHelper.h"
 
 namespace Domain::Package::Internal {
 namespace {
 
-constexpr std::uint32_t kVbspSignature = 0x50534256U; // "VBSP" little-endian
-constexpr std::size_t kBspLumpCount = 64;
+using Core::Binary::readU16LE;
+using Core::Binary::readU32LE;
+using Core::Binary::readU64LE;
+
 constexpr std::size_t kPakFileLumpIndex = 40;
-constexpr std::size_t kLumpRecordSize = 16;
-constexpr std::uint32_t kContagionBspVersion = 27;
-constexpr std::uint32_t kL4d2BspVersion = 21;
-constexpr std::uint32_t kMaxNormalHeaderEndOffset = 1024;
 
 constexpr std::uint32_t kZipEocdSignature = 0x06054B50U;
 constexpr std::uint32_t kZip64LocatorSignature = 0x07064B50U;
@@ -40,44 +37,6 @@ constexpr std::uint16_t kZipMethodDeflate = 8;
 constexpr std::uint16_t kZipMethodLzma = 14;
 
 constexpr std::uint64_t kMaxUncompressedEntryBytes = 512ULL * 1024ULL * 1024ULL;
-
-struct BspLump {
-    std::uint32_t offset = 0;
-    std::uint32_t length = 0;
-    std::uint32_t version = 0;
-    std::uint32_t uncompressedLength = 0;
-};
-
-struct ZStreamGuard {
-    z_stream stream{};
-    bool initialized = false;
-
-    ~ZStreamGuard() {
-        if (initialized) {
-            inflateEnd(&stream);
-        }
-    }
-};
-
-std::uint16_t readU16LE(std::span<const std::byte> data, std::size_t offset) noexcept {
-    const auto b0 = static_cast<std::uint16_t>(std::to_integer<std::uint8_t>(data[offset]));
-    const auto b1 = static_cast<std::uint16_t>(std::to_integer<std::uint8_t>(data[offset + 1]));
-    return static_cast<std::uint16_t>(b0 | (b1 << 8));
-}
-
-std::uint32_t readU32LE(std::span<const std::byte> data, std::size_t offset) noexcept {
-    const auto b0 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(data[offset]));
-    const auto b1 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(data[offset + 1]));
-    const auto b2 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(data[offset + 2]));
-    const auto b3 = static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(data[offset + 3]));
-    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
-}
-
-std::uint64_t readU64LE(std::span<const std::byte> data, std::size_t offset) noexcept {
-    const auto lo = static_cast<std::uint64_t>(readU32LE(data, offset));
-    const auto hi = static_cast<std::uint64_t>(readU32LE(data, offset + 4));
-    return lo | (hi << 32);
-}
 
 QString normalizeZipPath(QString path) {
     path.replace(u'\\', u'/');
@@ -104,70 +63,14 @@ bool hasParentTraversalSegment(const QString& path) {
 }
 
 bool readExactFromFile(QFile& file, std::span<std::byte> dest) {
-    std::size_t totalRead = 0;
-    while (totalRead < dest.size()) {
-        const qint64 chunk = file.read(
-            reinterpret_cast<char*>(dest.data() + totalRead),
-            static_cast<qint64>(dest.size() - totalRead));
-        if (chunk <= 0) {
-            return false;
-        }
-        totalRead += static_cast<std::size_t>(chunk);
-    }
-    return true;
+    return Core::Binary::readExactFromDevice(file, dest.data(), dest.size());
 }
 
 Core::Result<std::vector<std::byte>> inflateDeflate(
     std::span<const std::byte> compressed,
     std::uint64_t uncompressedSize,
     const QString& entryPath) {
-    if (uncompressedSize == 0 && compressed.empty()) {
-        return Core::Result<std::vector<std::byte>>::success(std::vector<std::byte>{});
-    }
-    if (compressed.size() > (std::numeric_limits<uInt>::max)()) {
-        return Core::Result<std::vector<std::byte>>::failure(
-            Core::Error::ErrorCode::CorruptedData,
-            QCoreApplication::translate("BspPakZipReader", "Deflate stream exceeds maximum supported size"),
-            entryPath);
-    }
-
-    std::vector<std::byte> out;
-    std::byte zeroByteScratch{0};
-    Bytef* outPtr = nullptr;
-    uInt outAvail = 0;
-
-    if (uncompressedSize > 0) {
-        out.resize(static_cast<std::size_t>(uncompressedSize));
-        outPtr = reinterpret_cast<Bytef*>(out.data());
-        outAvail = static_cast<uInt>(out.size());
-    } else {
-        outPtr = reinterpret_cast<Bytef*>(&zeroByteScratch);
-        outAvail = 1;
-    }
-
-    ZStreamGuard guard;
-    guard.stream.next_in = const_cast<Bytef*>(reinterpret_cast<const Bytef*>(compressed.data()));
-    guard.stream.avail_in = static_cast<uInt>(compressed.size());
-    guard.stream.next_out = outPtr;
-    guard.stream.avail_out = outAvail;
-
-    if (inflateInit2(&guard.stream, -MAX_WBITS) != Z_OK) {
-        return Core::Result<std::vector<std::byte>>::failure(
-            Core::Error::ErrorCode::CorruptedData,
-            QCoreApplication::translate("BspPakZipReader", "Failed to initialize deflate stream"),
-            entryPath);
-    }
-    guard.initialized = true;
-
-    const int ret = inflate(&guard.stream, Z_FINISH);
-    if (ret != Z_STREAM_END || guard.stream.total_out != uncompressedSize) {
-        return Core::Result<std::vector<std::byte>>::failure(
-            Core::Error::ErrorCode::CorruptedData,
-            QCoreApplication::translate("BspPakZipReader", "Deflate decompression failed or truncated entry"),
-            entryPath);
-    }
-
-    return Core::Result<std::vector<std::byte>>::success(std::move(out));
+    return inflateExact(compressed, uncompressedSize, -MAX_WBITS, entryPath);
 }
 
 struct CentralDirectorySlice {
@@ -267,69 +170,12 @@ Core::Result<BspPakZipReader> BspPakZipReader::open(
             bspPath.toString());
     }
 
-    std::array<std::byte, 8> prefixBytes{};
-    if (!readExactFromFile(file, prefixBytes)) {
-        return Core::Result<BspPakZipReader>::failure(
-            Core::Error::ErrorCode::InvalidFile,
-            QCoreApplication::translate("BspPakZipReader", "BSP file header is truncated"),
-            bspPath.toString());
+    auto headerRes = readLittleEndianBspHeader(file, bspPath.toString());
+    if (!headerRes.isSuccess()) {
+        return headerRes.propagateNonSuccess<BspPakZipReader>();
     }
 
-    const std::uint32_t signature = readU32LE(prefixBytes, 0);
-    if (signature != kVbspSignature) {
-        return Core::Result<BspPakZipReader>::failure(
-            Core::Error::ErrorCode::InvalidFile,
-            QCoreApplication::translate("BspPakZipReader", "Invalid VBSP signature"),
-            bspPath.toString());
-    }
-
-    const std::uint32_t version = readU32LE(prefixBytes, 4);
-    if (version == kContagionBspVersion) {
-        std::array<std::byte, 4> contagionSkip{};
-        if (!readExactFromFile(file, contagionSkip)) {
-            return Core::Result<BspPakZipReader>::failure(
-                Core::Error::ErrorCode::InvalidFile,
-                QCoreApplication::translate("BspPakZipReader", "BSP file header is truncated"),
-                bspPath.toString());
-        }
-    }
-
-    std::array<std::byte, kBspLumpCount * kLumpRecordSize> lumpTableBytes{};
-    if (!readExactFromFile(file, lumpTableBytes)) {
-        return Core::Result<BspPakZipReader>::failure(
-            Core::Error::ErrorCode::InvalidFile,
-            QCoreApplication::translate("BspPakZipReader", "BSP lump directory is truncated"),
-            bspPath.toString());
-    }
-
-    std::array<BspLump, kBspLumpCount> lumps{};
-    for (std::size_t i = 0; i < kBspLumpCount; ++i) {
-        const std::size_t base = i * kLumpRecordSize;
-        lumps[i].offset = readU32LE(lumpTableBytes, base);
-        lumps[i].length = readU32LE(lumpTableBytes, base + 4);
-        lumps[i].version = readU32LE(lumpTableBytes, base + 8);
-        lumps[i].uncompressedLength = readU32LE(lumpTableBytes, base + 12);
-    }
-
-    // L4D2 BSP (version == 21) stores lump fields as (version, offset, length, uncompressedLength).
-    // Because the BSP header itself is > 1024 bytes, all offsets <= 1024 identify L4D2 layout.
-    if (version == kL4d2BspVersion) {
-        const bool isL4d2Layout = std::all_of(lumps.begin(), lumps.end(), [](const BspLump& lump) {
-            return lump.offset <= kMaxNormalHeaderEndOffset;
-        });
-        if (isL4d2Layout) {
-            for (auto& lump : lumps) {
-                const std::uint32_t oldOffset = lump.offset;
-                const std::uint32_t oldLength = lump.length;
-                const std::uint32_t oldVersion = lump.version;
-                lump.offset = oldLength;
-                lump.length = oldVersion;
-                lump.version = oldOffset;
-            }
-        }
-    }
-
-    const BspLump& pakLump = lumps[kPakFileLumpIndex];
+    const BspLumpDirectoryEntry& pakLump = headerRes.value().lumps[kPakFileLumpIndex];
     if (pakLump.offset == 0 || pakLump.length == 0) {
         return Core::Result<BspPakZipReader>::skipped(
             QCoreApplication::translate("BspPakZipReader", "BSP contains no embedded files"));

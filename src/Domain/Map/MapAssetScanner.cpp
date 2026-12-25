@@ -87,34 +87,16 @@ bool hasDisallowedMaterialExtension(QStringView lowerPath) noexcept
 
 QString normalizeMaterialRelativePath(const QString& rawValue)
 {
-    QString trimmed = rawValue.trimmed();
+    const QString trimmed = rawValue.trimmed();
     if (trimmed.isEmpty() || trimmed.startsWith(u'*') || isPureInteger(trimmed)) {
         return {};
     }
 
-    trimmed.replace(u'\\', u'/');
-    while (trimmed.startsWith(u'/')) {
-        trimmed.remove(0, 1);
-    }
-    while (trimmed.contains(QStringLiteral("//"))) {
-        trimmed.replace(QStringLiteral("//"), QStringLiteral("/"));
-    }
-
-    QString lower = trimmed.toLower();
-    if (lower.isEmpty() || hasUnsafePathToken(lower) || hasDisallowedMaterialExtension(lower)) {
+    const QString cleaned = Domain::Asset::AssetPath::normalizeRelativePath(trimmed, true);
+    if (cleaned.isEmpty() || hasDisallowedMaterialExtension(cleaned)) {
         return {};
     }
-
-    if (!lower.startsWith(QStringLiteral("materials/"))) {
-        lower.prepend(QStringLiteral("materials/"));
-    }
-    if (!lower.endsWith(QStringLiteral(".vmt"))) {
-        lower.append(QStringLiteral(".vmt"));
-    }
-    if (lower == QStringLiteral("materials/.vmt") || lower.endsWith(QStringLiteral("/.vmt"))) {
-        return {};
-    }
-    return lower;
+    return Domain::Asset::AssetPath::normalizeAssetRelativePath(cleaned, u"materials/", u".vmt");
 }
 
 QString normalizeSkyboxName(const QString& rawValue)
@@ -382,18 +364,20 @@ enum class VmfSectionKind : int {
     Other,
 };
 
-Core::Result<void> scanVmfRecursive(
+template <typename ScanOptionsT, typename CollectorT, typename ScanResultT, typename ParseVmfFn>
+Core::Result<void> walkVmfWithInstances(
     const Core::Path::FilesystemPath& vmfPath,
-    const MapMaterialScanOptions& options,
+    const ScanOptionsT& options,
     int depth,
     QSet<QString>& activeStack,
     QSet<QString>& scannedFiles,
-    MaterialCollector& collector,
-    MapMaterialScanResult& result)
+    CollectorT& collector,
+    ScanResultT& result,
+    const QString& cancelMessage,
+    ParseVmfFn&& parseSingleVmf)
 {
     if (options.token.isCancelled()) {
-        return Core::Result<void>::cancelled(
-            QCoreApplication::translate("MapAssetScanner", "Map material scan was cancelled"));
+        return Core::Result<void>::cancelled(cancelMessage);
     }
 
     const QString fileKey = canonicalLookupKey(vmfPath);
@@ -421,130 +405,10 @@ Core::Result<void> scanVmfRecursive(
     QStringList pendingInstances;
     {
         Core::KeyValues::KeyValuesReader reader(&file, Core::KeyValues::KeyValuesReadOptions::vmf());
-        std::vector<VmfSectionKind> sectionStack;
-        sectionStack.push_back(VmfSectionKind::Root);
-
-        QString currentEntityClass;
-        std::vector<RawKeyValue> currentEntityKvs;
-        int eventCounter = 0;
-
-        while (true) {
-            if ((++eventCounter & 0x3FF) == 0 && options.token.isCancelled()) {
-                activeStack.remove(fileKey);
-                return Core::Result<void>::cancelled(
-                    QCoreApplication::translate("MapAssetScanner", "Map material scan was cancelled"));
-            }
-
-            auto evRes = reader.readNext();
-            if (evRes.isFailure()) {
-                activeStack.remove(fileKey);
-                return Core::Result<void>::failure(
-                    evRes.error(),
-                    QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
-                        .arg(vmfPath.toString(), evRes.message()));
-            }
-
-            const auto ev = evRes.value();
-            if (ev == Core::KeyValues::KeyValuesEventType::EndOfDocument) {
-                break;
-            }
-
-            if (ev == Core::KeyValues::KeyValuesEventType::BeginSection) {
-                const VmfSectionKind parentKind = sectionStack.back();
-                const QString lowerSec = reader.name().trimmed().toLower();
-
-                if (parentKind == VmfSectionKind::Root) {
-                    if (lowerSec == QStringLiteral("world")) {
-                        sectionStack.push_back(VmfSectionKind::World);
-                        currentEntityClass = QStringLiteral("world");
-                        currentEntityKvs.clear();
-                    } else if (lowerSec == QStringLiteral("entity")) {
-                        sectionStack.push_back(VmfSectionKind::Entity);
-                        currentEntityClass.clear();
-                        currentEntityKvs.clear();
-                    } else {
-                        auto skipRes = reader.skipCurrentSection();
-                        if (skipRes.isFailure()) {
-                            activeStack.remove(fileKey);
-                            return Core::Result<void>::failure(
-                                skipRes.error(),
-                                QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
-                                    .arg(vmfPath.toString(), skipRes.message()));
-                        }
-                    }
-                } else if (parentKind == VmfSectionKind::World || parentKind == VmfSectionKind::Entity) {
-                    if (lowerSec == QStringLiteral("solid")) {
-                        sectionStack.push_back(VmfSectionKind::Solid);
-                    } else {
-                        auto skipRes = reader.skipCurrentSection();
-                        if (skipRes.isFailure()) {
-                            activeStack.remove(fileKey);
-                            return Core::Result<void>::failure(
-                                skipRes.error(),
-                                QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
-                                    .arg(vmfPath.toString(), skipRes.message()));
-                        }
-                    }
-                } else if (parentKind == VmfSectionKind::Solid) {
-                    if (lowerSec == QStringLiteral("side")) {
-                        sectionStack.push_back(VmfSectionKind::Side);
-                    } else {
-                        auto skipRes = reader.skipCurrentSection();
-                        if (skipRes.isFailure()) {
-                            activeStack.remove(fileKey);
-                            return Core::Result<void>::failure(
-                                skipRes.error(),
-                                QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
-                                    .arg(vmfPath.toString(), skipRes.message()));
-                        }
-                    }
-                } else {
-                    auto skipRes = reader.skipCurrentSection();
-                    if (skipRes.isFailure()) {
-                        activeStack.remove(fileKey);
-                        return Core::Result<void>::failure(
-                            skipRes.error(),
-                            QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
-                                .arg(vmfPath.toString(), skipRes.message()));
-                    }
-                }
-            } else if (ev == Core::KeyValues::KeyValuesEventType::EndSection) {
-                if (sectionStack.size() > 1) {
-                    const VmfSectionKind ended = sectionStack.back();
-                    sectionStack.pop_back();
-                    if (ended == VmfSectionKind::World || ended == VmfSectionKind::Entity) {
-                        collector.collectEntity(currentEntityClass, currentEntityKvs);
-                        if (ended == VmfSectionKind::Entity
-                            && currentEntityClass.compare(QStringLiteral("func_instance"), Qt::CaseInsensitive) == 0) {
-                            for (const auto& kv : currentEntityKvs) {
-                                if (kv.key.compare(QStringLiteral("file"), Qt::CaseInsensitive) == 0) {
-                                    const QString instanceFile = kv.value.trimmed();
-                                    if (!instanceFile.isEmpty()) {
-                                        pendingInstances.append(instanceFile);
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        currentEntityClass.clear();
-                        currentEntityKvs.clear();
-                    }
-                }
-            } else if (ev == Core::KeyValues::KeyValuesEventType::Property) {
-                const VmfSectionKind curKind = sectionStack.back();
-                if (curKind == VmfSectionKind::Side) {
-                    if (reader.name().compare(QStringLiteral("material"), Qt::CaseInsensitive) == 0) {
-                        collector.addMaterial(reader.value());
-                    }
-                } else if (curKind == VmfSectionKind::World || curKind == VmfSectionKind::Entity) {
-                    if (curKind == VmfSectionKind::Entity
-                        && reader.name().compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
-                        currentEntityClass = reader.value().trimmed();
-                    } else {
-                        currentEntityKvs.push_back(RawKeyValue{reader.name(), reader.value()});
-                    }
-                }
-            }
+        auto parseRes = parseSingleVmf(reader, pendingInstances);
+        if (!parseRes.isSuccess()) {
+            activeStack.remove(fileKey);
+            return parseRes;
         }
     }
     file.close();
@@ -553,8 +417,7 @@ Core::Result<void> scanVmfRecursive(
     for (const QString& rawInstanceFile : pendingInstances) {
         if (options.token.isCancelled()) {
             activeStack.remove(fileKey);
-            return Core::Result<void>::cancelled(
-                QCoreApplication::translate("MapAssetScanner", "Map material scan was cancelled"));
+            return Core::Result<void>::cancelled(cancelMessage);
         }
 
         if (depth >= options.maxInstanceDepth) {
@@ -579,14 +442,16 @@ Core::Result<void> scanVmfRecursive(
         const bool alreadyScanned = scannedFiles.contains(instKey);
         const bool isCyclic = activeStack.contains(instKey);
 
-        auto subRes = scanVmfRecursive(
+        auto subRes = walkVmfWithInstances(
             *resolvedOpt,
             options,
             depth + 1,
             activeStack,
             scannedFiles,
             collector,
-            result);
+            result,
+            cancelMessage,
+            parseSingleVmf);
         if (subRes.isCancelled()) {
             activeStack.remove(fileKey);
             return subRes;
@@ -607,6 +472,124 @@ Core::Result<void> scanVmfRecursive(
     return Core::Result<void>::success();
 }
 
+Core::Result<void> scanVmfRecursive(
+    const Core::Path::FilesystemPath& vmfPath,
+    const MapMaterialScanOptions& options,
+    int depth,
+    QSet<QString>& activeStack,
+    QSet<QString>& scannedFiles,
+    MaterialCollector& collector,
+    MapMaterialScanResult& result)
+{
+    const QString cancelMsg = QCoreApplication::translate("MapAssetScanner", "Map material scan was cancelled");
+    return walkVmfWithInstances(
+        vmfPath, options, depth, activeStack, scannedFiles, collector, result, cancelMsg,
+        [&](Core::KeyValues::KeyValuesReader& reader, QStringList& pendingInstances) -> Core::Result<void> {
+            std::vector<VmfSectionKind> sectionStack;
+            sectionStack.push_back(VmfSectionKind::Root);
+
+            QString currentEntityClass;
+            std::vector<RawKeyValue> currentEntityKvs;
+            int eventCounter = 0;
+
+            while (true) {
+                if ((++eventCounter & 0x3FF) == 0 && options.token.isCancelled()) {
+                    return Core::Result<void>::cancelled(cancelMsg);
+                }
+
+                auto evRes = reader.readNext();
+                if (evRes.isFailure()) {
+                    return Core::Result<void>::failure(
+                        evRes.error(),
+                        QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
+                            .arg(vmfPath.toString(), evRes.message()));
+                }
+
+                const auto ev = evRes.value();
+                if (ev == Core::KeyValues::KeyValuesEventType::EndOfDocument) {
+                    break;
+                }
+
+                if (ev == Core::KeyValues::KeyValuesEventType::BeginSection) {
+                    const VmfSectionKind parentKind = sectionStack.back();
+                    const QString lowerSec = reader.name().trimmed().toLower();
+                    bool pushed = false;
+
+                    if (parentKind == VmfSectionKind::Root) {
+                        if (lowerSec == QStringLiteral("world")) {
+                            sectionStack.push_back(VmfSectionKind::World);
+                            currentEntityClass = QStringLiteral("world");
+                            currentEntityKvs.clear();
+                            pushed = true;
+                        } else if (lowerSec == QStringLiteral("entity")) {
+                            sectionStack.push_back(VmfSectionKind::Entity);
+                            currentEntityClass.clear();
+                            currentEntityKvs.clear();
+                            pushed = true;
+                        }
+                    } else if (parentKind == VmfSectionKind::World || parentKind == VmfSectionKind::Entity) {
+                        if (lowerSec == QStringLiteral("solid")) {
+                            sectionStack.push_back(VmfSectionKind::Solid);
+                            pushed = true;
+                        }
+                    } else if (parentKind == VmfSectionKind::Solid) {
+                        if (lowerSec == QStringLiteral("side")) {
+                            sectionStack.push_back(VmfSectionKind::Side);
+                            pushed = true;
+                        }
+                    }
+
+                    if (!pushed) {
+                        auto skipRes = reader.skipCurrentSection();
+                        if (skipRes.isFailure()) {
+                            return Core::Result<void>::failure(
+                                skipRes.error(),
+                                QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
+                                    .arg(vmfPath.toString(), skipRes.message()));
+                        }
+                    }
+                } else if (ev == Core::KeyValues::KeyValuesEventType::EndSection) {
+                    if (sectionStack.size() > 1) {
+                        const VmfSectionKind ended = sectionStack.back();
+                        sectionStack.pop_back();
+                        if (ended == VmfSectionKind::World || ended == VmfSectionKind::Entity) {
+                            collector.collectEntity(currentEntityClass, currentEntityKvs);
+                            if (ended == VmfSectionKind::Entity
+                                && currentEntityClass.compare(QStringLiteral("func_instance"), Qt::CaseInsensitive) == 0) {
+                                for (const auto& kv : currentEntityKvs) {
+                                    if (kv.key.compare(QStringLiteral("file"), Qt::CaseInsensitive) == 0) {
+                                        const QString instanceFile = kv.value.trimmed();
+                                        if (!instanceFile.isEmpty()) {
+                                            pendingInstances.append(instanceFile);
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            currentEntityClass.clear();
+                            currentEntityKvs.clear();
+                        }
+                    }
+                } else if (ev == Core::KeyValues::KeyValuesEventType::Property) {
+                    const VmfSectionKind curKind = sectionStack.back();
+                    if (curKind == VmfSectionKind::Side) {
+                        if (reader.name().compare(QStringLiteral("material"), Qt::CaseInsensitive) == 0) {
+                            collector.addMaterial(reader.value());
+                        }
+                    } else if (curKind == VmfSectionKind::World || curKind == VmfSectionKind::Entity) {
+                        if (curKind == VmfSectionKind::Entity
+                            && reader.name().compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
+                            currentEntityClass = reader.value().trimmed();
+                        } else {
+                            currentEntityKvs.push_back(RawKeyValue{reader.name(), reader.value()});
+                        }
+                    }
+                }
+            }
+            return Core::Result<void>::success();
+        });
+}
+
 Core::Result<void> scanVmfModelsRecursive(
     const Core::Path::FilesystemPath& vmfPath,
     const MapModelScanOptions& options,
@@ -616,169 +599,82 @@ Core::Result<void> scanVmfModelsRecursive(
     ModelCollector& collector,
     MapModelScanResult& result)
 {
-    if (options.token.isCancelled()) {
-        return Core::Result<void>::cancelled(
-            QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
-    }
+    const QString cancelMsg = QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled");
+    return walkVmfWithInstances(
+        vmfPath, options, depth, activeStack, scannedFiles, collector, result, cancelMsg,
+        [&](Core::KeyValues::KeyValuesReader& reader, QStringList& pendingInstances) -> Core::Result<void> {
+            std::vector<VmfSectionKind> sectionStack;
+            sectionStack.push_back(VmfSectionKind::Root);
 
-    const QString fileKey = canonicalLookupKey(vmfPath);
-    if (activeStack.contains(fileKey)) {
-        collector.addWarning(QCoreApplication::translate(
-            "MapAssetScanner",
-            "Skipping cyclic func_instance reference: %1").arg(vmfPath.toString()));
-        return Core::Result<void>::success();
-    }
-    if (scannedFiles.contains(fileKey)) {
-        return Core::Result<void>::success();
-    }
+            QString currentEntityClass;
+            QString currentInstanceFile;
+            int eventCounter = 0;
 
-    QFile file(vmfPath.toString());
-    if (!file.open(QIODevice::ReadOnly)) {
-        return Core::Result<void>::failure(
-            Core::Error::ErrorCode::ReadFailed,
-            QCoreApplication::translate("MapAssetScanner", "Failed to open VMF file: %1").arg(vmfPath.toString()),
-            file.errorString());
-    }
-
-    activeStack.insert(fileKey);
-    scannedFiles.insert(fileKey);
-
-    QStringList pendingInstances;
-    {
-        Core::KeyValues::KeyValuesReader reader(&file, Core::KeyValues::KeyValuesReadOptions::vmf());
-        std::vector<VmfSectionKind> sectionStack;
-        sectionStack.push_back(VmfSectionKind::Root);
-
-        QString currentEntityClass;
-        QString currentInstanceFile;
-        int eventCounter = 0;
-
-        while (true) {
-            if ((++eventCounter & 0x3FF) == 0 && options.token.isCancelled()) {
-                activeStack.remove(fileKey);
-                return Core::Result<void>::cancelled(
-                    QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
-            }
-
-            auto evRes = reader.readNext();
-            if (evRes.isFailure()) {
-                activeStack.remove(fileKey);
-                return Core::Result<void>::failure(
-                    evRes.error(),
-                    QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
-                        .arg(vmfPath.toString(), evRes.message()));
-            }
-
-            const auto ev = evRes.value();
-            if (ev == Core::KeyValues::KeyValuesEventType::EndOfDocument) {
-                break;
-            }
-
-            if (ev == Core::KeyValues::KeyValuesEventType::BeginSection) {
-                const VmfSectionKind parentKind = sectionStack.back();
-                const QString lowerSec = reader.name().trimmed().toLower();
-
-                if (parentKind == VmfSectionKind::Root && lowerSec == QStringLiteral("entity")) {
-                    sectionStack.push_back(VmfSectionKind::Entity);
-                    currentEntityClass.clear();
-                    currentInstanceFile.clear();
-                } else {
-                    auto skipRes = reader.skipCurrentSection();
-                    if (skipRes.isFailure()) {
-                        activeStack.remove(fileKey);
-                        return Core::Result<void>::failure(
-                            skipRes.error(),
-                            QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
-                                .arg(vmfPath.toString(), skipRes.message()));
-                    }
+            while (true) {
+                if ((++eventCounter & 0x3FF) == 0 && options.token.isCancelled()) {
+                    return Core::Result<void>::cancelled(cancelMsg);
                 }
-            } else if (ev == Core::KeyValues::KeyValuesEventType::EndSection) {
-                if (sectionStack.size() > 1) {
-                    const VmfSectionKind ended = sectionStack.back();
-                    sectionStack.pop_back();
-                    if (ended == VmfSectionKind::Entity) {
-                        if (currentEntityClass.compare(QStringLiteral("func_instance"), Qt::CaseInsensitive) == 0
-                            && !currentInstanceFile.isEmpty()) {
-                            pendingInstances.append(currentInstanceFile);
-                        }
+
+                auto evRes = reader.readNext();
+                if (evRes.isFailure()) {
+                    return Core::Result<void>::failure(
+                        evRes.error(),
+                        QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
+                            .arg(vmfPath.toString(), evRes.message()));
+                }
+
+                const auto ev = evRes.value();
+                if (ev == Core::KeyValues::KeyValuesEventType::EndOfDocument) {
+                    break;
+                }
+
+                if (ev == Core::KeyValues::KeyValuesEventType::BeginSection) {
+                    const VmfSectionKind parentKind = sectionStack.back();
+                    const QString lowerSec = reader.name().trimmed().toLower();
+
+                    if (parentKind == VmfSectionKind::Root && lowerSec == QStringLiteral("entity")) {
+                        sectionStack.push_back(VmfSectionKind::Entity);
                         currentEntityClass.clear();
                         currentInstanceFile.clear();
+                    } else {
+                        auto skipRes = reader.skipCurrentSection();
+                        if (skipRes.isFailure()) {
+                            return Core::Result<void>::failure(
+                                skipRes.error(),
+                                QCoreApplication::translate("MapAssetScanner", "Failed to parse VMF file '%1': %2")
+                                    .arg(vmfPath.toString(), skipRes.message()));
+                        }
                     }
-                }
-            } else if (ev == Core::KeyValues::KeyValuesEventType::Property) {
-                if (sectionStack.back() == VmfSectionKind::Entity) {
-                    if (reader.name().compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
-                        currentEntityClass = reader.value().trimmed();
-                    } else if (reader.name().compare(QStringLiteral("model"), Qt::CaseInsensitive) == 0) {
-                        collector.addModel(reader.value());
-                    } else if (reader.name().compare(QStringLiteral("file"), Qt::CaseInsensitive) == 0) {
-                        const QString instFile = reader.value().trimmed();
-                        if (!instFile.isEmpty()) {
-                            currentInstanceFile = instFile;
+                } else if (ev == Core::KeyValues::KeyValuesEventType::EndSection) {
+                    if (sectionStack.size() > 1) {
+                        const VmfSectionKind ended = sectionStack.back();
+                        sectionStack.pop_back();
+                        if (ended == VmfSectionKind::Entity) {
+                            if (currentEntityClass.compare(QStringLiteral("func_instance"), Qt::CaseInsensitive) == 0
+                                && !currentInstanceFile.isEmpty()) {
+                                pendingInstances.append(currentInstanceFile);
+                            }
+                            currentEntityClass.clear();
+                            currentInstanceFile.clear();
+                        }
+                    }
+                } else if (ev == Core::KeyValues::KeyValuesEventType::Property) {
+                    if (sectionStack.back() == VmfSectionKind::Entity) {
+                        if (reader.name().compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
+                            currentEntityClass = reader.value().trimmed();
+                        } else if (reader.name().compare(QStringLiteral("model"), Qt::CaseInsensitive) == 0) {
+                            collector.addModel(reader.value());
+                        } else if (reader.name().compare(QStringLiteral("file"), Qt::CaseInsensitive) == 0) {
+                            const QString instFile = reader.value().trimmed();
+                            if (!instFile.isEmpty()) {
+                                currentInstanceFile = instFile;
+                            }
                         }
                     }
                 }
             }
-        }
-    }
-    file.close();
-
-    // Recursively scan func_instance sub-VMFs after releasing the current file handle.
-    for (const QString& rawInstanceFile : pendingInstances) {
-        if (options.token.isCancelled()) {
-            activeStack.remove(fileKey);
-            return Core::Result<void>::cancelled(
-                QCoreApplication::translate("MapAssetScanner", "Map model scan was cancelled"));
-        }
-
-        if (depth >= options.maxInstanceDepth) {
-            collector.addWarning(QCoreApplication::translate(
-                "MapAssetScanner",
-                "Reached maximum func_instance recursion depth (%1) at '%2'")
-                .arg(options.maxInstanceDepth)
-                .arg(rawInstanceFile));
-            continue;
-        }
-
-        const auto resolvedOpt = resolveInstanceVmfPath(rawInstanceFile, vmfPath, options.instanceSearchDirs);
-        if (!resolvedOpt.has_value()) {
-            collector.addWarning(QCoreApplication::translate(
-                "MapAssetScanner",
-                "Could not locate func_instance VMF '%1' referenced by '%2'")
-                .arg(rawInstanceFile, vmfPath.fileName()));
-            continue;
-        }
-
-        const QString instKey = canonicalLookupKey(*resolvedOpt);
-        const bool alreadyScanned = scannedFiles.contains(instKey);
-        const bool isCyclic = activeStack.contains(instKey);
-
-        auto subRes = scanVmfModelsRecursive(
-            *resolvedOpt,
-            options,
-            depth + 1,
-            activeStack,
-            scannedFiles,
-            collector,
-            result);
-        if (subRes.isCancelled()) {
-            activeStack.remove(fileKey);
-            return subRes;
-        }
-        if (subRes.isFailure()) {
-            collector.addWarning(QCoreApplication::translate(
-                "MapAssetScanner",
-                "Failed to scan func_instance VMF '%1': %2")
-                .arg(resolvedOpt->toString(), subRes.message()));
-            continue;
-        }
-        if (!alreadyScanned && !isCyclic) {
-            result.instancesScanned += 1;
-        }
-    }
-
-    activeStack.remove(fileKey);
-    return Core::Result<void>::success();
+            return Core::Result<void>::success();
+        });
 }
 
 } // namespace
