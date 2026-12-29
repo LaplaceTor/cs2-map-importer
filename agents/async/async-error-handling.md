@@ -1,12 +1,6 @@
----
-name: cs2-async-error-handling
-description: >-
-  Three-Plane Task scheduling, Result<T> error contracts, tripartite diagnostics, Single-Point Exception Boundary, state conflict arbitration, and external tool sub-task streaming for cs2-map-importer. Trigger when implementing async tasks, error handling, logging, or CLI process execution.
----
-
 # CS2 Map Importer — 异步任务与错误诊断规范指南
 
-本指南定义项目的 **Three-Plane Task（三平面任务）** 体系、业务结果与三层诊断契约、**Single-Point Exception Boundary（单点异常屏障）**、终态冲突仲裁矩阵及外部工具流式绑定范式。
+> 返回总索引：[`../INDEX.md`](../INDEX.md)。本指南定义项目的 **Three-Plane Task（三平面任务）** 体系、`AsyncTaskSlot` 单飞并发槽、业务结果与三层诊断契约、**Single-Point Exception Boundary（单点异常屏障）**、终态冲突仲裁矩阵及外部工具流式绑定范式。
 
 ---
 
@@ -32,7 +26,7 @@ description: >-
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 `AsyncTaskRunner` 标准 API 体系
+### 1.1 `AsyncTaskRunner` 与 `AsyncTaskSlot` 标准 API 体系
 
 `AsyncTaskRunner` 是连接三个平面的核心桥梁，同时承担异步任务的**顶层异常屏障**：
 
@@ -43,12 +37,12 @@ description: >-
 * `AsyncTaskRunner::runSystemTask<T>(taskName, context, worker, callback)`：**系统任务**入口——Worker 签名为 `(const Application::Async::SystemTaskLog&, [CancellationToken])`，返回 `Result<T>`；无 LogManager 任务、不进 UI 任务树（`taskId == 0`），`TaskHandle::cancel()` 仅触发取消令牌。
 
 规则：
-1. `T` 为**业务负载类型**（如 `GameInstallationInfo`、`DetectionResult`、`void`），严禁嵌套 `Result<Result<T>>`。
-2. **平面归属规则**：用户可见导入/转换流程（粒子导入、音景转换等）走 `runWorkflowTask` / `runTask`；环境检测、安装校验、插件列举、VPK 索引预热等非导入后台任务走 `runSystemTask`。
+1. `T` 为**业务负载类型**（如 `MaterialConvertResultDTO`、`ModelImportResultDTO`、`DetectionResult`、`void`），严禁嵌套 `Result<Result<T>>`。
+2. **平面归属规则**：用户可见导入/转换流程（材质、模型、粒子、音景等）走 `runWorkflowTask` / `runTask`；环境检测、安装校验、插件列举、地图资产扫描（`scanMap*Async`）、本地源预过滤、VPK 索引预热等后台任务走 `runSystemTask`。
 3. **致命异常终态回退 (`fallbackTerminalStateOnFatalException`)**：Worker 逃逸未捕获异常且任务未达终态时，强制流转至 `TaskState::Failed` 并刷新进度至 1.0；对已达终态严格幂等保留。
 4. **回调异常隔离 (`invokeCallbackSafely`)**：向调用方线程派发回调时捕获并记录至应用日志，防止 UI 回调异常破坏 Worker 线程池。
-5. **异步服务所有权与状态回滚**：继承 `std::enable_shared_from_this` 的服务（如 `ParticleImportService`、`VpkIndexService`）必须使用 PassKey + 静态 `create()` 工厂约束 `std::shared_ptr`；异步入口变更状态前先校验 `weak_from_this().lock()`；活动计数与状态变更使用 RAII 守卫（如 `ImportScopeGuard`）确保派发失败时回滚。
-6. **主线程信号亲和性 (`dispatch*`)**：后台任务产出结果后，面向 UI 的 Qt 信号必须通过 `QMetaObject::invokeMethod(this, ..., Qt::QueuedConnection)` 在主线程发射。
+5. **单飞异步 QObject 服务复用 `Application::Async::AsyncTaskSlot`**：继承 `std::enable_shared_from_this` 的导入/扫描服务（如 `MaterialConvertService`、`ModelImportService`、`ParticleImportService`）使用 PassKey + 静态 `create()` 工厂约束 `std::shared_ptr`，并直接复用 **`AsyncTaskSlot`** 托管每个并发槽位——它已统一封装 `weak_from_this().lock()`、原子互斥、`Qt::QueuedConnection` 主线程亲和性信号、`qScopeGuard` 回滚与线程安全 `TaskHandle` 取消（调用模板见 [`../api/recipes.md`](../api/recipes.md) §8）。
+6. **主线程信号亲和性**：非 `AsyncTaskSlot` 管理的后台任务（如 `VpkIndexService`）在后台产出结果后，面向 UI 的 Qt 信号必须通过 `QMetaObject::invokeMethod(this, ..., Qt::QueuedConnection)` 在主线程发射。
 7. **无状态门面与 `TaskHandle`**：无成员状态的转换门面（如 `SoundscapeConvertService`）声明为静态纯函数并返回有效 `Async::TaskHandle`。
 
 ### 1.2 层级化任务日志树与外部工具子任务 (Workflow Task vs Tool Sub-Task)
@@ -63,19 +57,20 @@ Workflow Task (Root: createWorkflowTask) -> logs/<workflow>_<timestamp>/workflow
 * **Workflow 根任务 (`LogManager::createWorkflowTask`)**：面向顶层导入流程，生成 `logs/<workflowName>_<yyyyMMdd_HHmmss_zzz>/workflow.log`。
 * **阶段子任务 (`createChildTask`)**：工作流内部阶段里程碑，继承父工作流目录。
 * **外部工具子任务 (`TaskLoggingContext::createToolSubTask`)**：
-  * `Domain::Tool`（`ResourceCompilerTool`、`Source1ImportTool`）**通过传入的 `taskCtx->createToolSubTask(commandLine, assetBaseName)` 派生**（内部委托 `LogManager::createToolTask` 并启动），并经 `finishToolSubTask` / `failToolSubTask` / `cancelToolSubTask` 结束——`Domain::Tool` 不直接依赖 `LogManager::instance()`。
+  * `Domain::Tool`（`ResourceCompilerTool`、`ResourceInfoTool` 及保留封装 `Source1ImportTool`）**通过传入的 `taskCtx->createToolSubTask(commandLine, assetBaseName)` 派生**（内部委托 `LogManager::createToolTask` 并启动），并经 `finishToolSubTask` / `failToolSubTask` / `cancelToolSubTask` 结束——`Domain::Tool` 不直接依赖 `LogManager::instance()`。
+  * Workflow 层批量调用 `resourcecompiler.exe` 时，统一复用 **`Workflow::Common::ResourceCompileHelper::compileBatch`**（自动对接 `ImportContext` 与 `Cs2PathLayout`），无需各流水线重复拼装。
   * **UI 噪音屏蔽**：`isToolTask() == true`，在 `LogViewModel` 主任务树中隐藏；父任务自动记录携带 `toolTaskId` 的 `[EXEC]` 条目，用户按需在 `ToolLogWindow` 查看。
   * **独立落盘与原始流直通**：写入父任务目录下的 `<asset>_<tool>_<time>.log`（同毫秒冲突追加 `_2`）；经 `logExternalToolOutput` 保持原始行输出，工具报错与父阶段任务隔离。
 
 ### 1.3 日志投递门面 (`Application::Logging::TaskLogService`)
 
-UI 消费日志的**唯一通道**是 `Application::Logging::TaskLogService`（完整 API 见 [`skills/cs2-api-reference/SKILL.md`](../cs2-api-reference/SKILL.md)）：
+UI 消费日志的**唯一通道**是 `Application::Logging::TaskLogService`：
 * 私有 `SinkBridge` 接入 `onTaskCreated` / `writeBlock` / `onTaskProgressUpdated` / `onTaskTerminated` 四类事件并按 `taskId` 合批，同时实现双阶段 `detach()` 协议（原子标志 `std::atomic<bool> m_detached` 快速跳过 + 互斥锁指针置空），防止门面析构与日志器锁外分发并发 UAF。
 * 默认 33ms 帧合批投递 `taskUpdatesReceived(subscriptionId, QVector<TaskLogUpdate>)`（首帧/创建/终态直通），按 `subscriptionId` 抑制陈旧批次；`src/UI/` 严禁 include `Core/Logging/*`。
 
 ---
 
-## 2. Result 语义契约与值访问
+## 2. Result 语义契约、值访问与透传辅助
 
 ### 2.1 契约属性
 * **`status()` / `isSuccess()` / `isFailure()` / `isCancelled()` / `isSkipped()`**：分支判定的唯一权威来源，不以 `errorCode()` 替代状态判定。
@@ -83,8 +78,11 @@ UI 消费日志的**唯一通道**是 `Application::Logging::TaskLogService`（�
 * **`message()`**：面向用户的高层操作总结（未设置时回退 `error().message()`）；`details()` 代理 `error().details()`。
 * **i18n 契约**：`message()` 与 `error().message()` 必须在**创建处翻译**（QObject 用 `tr()`，非 QObject 用 `QCoreApplication::translate("<类名>", "...")`）；`details()` 与工具原始输出保持英文。
 
-### 2.2 值访问规范
+### 2.2 值访问与非成功透传规范
 * 访问 `result.value()`、`operator*`、`operator->` 前必须先检查 `hasValue()` / `isSuccess()`（或使用 `valueOr(...)`）；不以 `try/catch` 驱动常规业务分支。
+* **优先使用内置组合器**：
+  * 跨返回类型透传非成功状态：`if (!sub.isSuccess()) return sub.propagateNonSuccess<TargetT>();`（自动保真保留 `Cancelled` / `Skipped` / `Failure` 及原 `Error` 与 `message`）。
+  * 转换负载类型（如 Workflow Result → Application DTO）：`return workflowRes.map([](const auto& r) { return toDto(r); });`（同步保留 `partialValue`）。
 
 ---
 
@@ -208,13 +206,13 @@ auto procResult = Core::Process::ProcessRunner::run(cmd, args, options);
 if (!procResult.isSuccess()) {
     return Result<void>::failure(
         procResult.toError(),
-        QCoreApplication::translate("MapImportWorkflow", "BSP decompilation failed"));
+        QCoreApplication::translate("ResourceInfoTool", "Failed to extract resource block"));
 }
 ```
 
 ### 6.3 实时流式捕获与 Tool Sub-Task 绑定模式
 
-`Domain::Tool` 严禁 include `Core/Logging/LogManager.h` 或直调 `LogManager::instance()`，一律通过传入的 `taskCtx` 派生隐藏工具子任务（多文件批处理自适应使用 `Core::Temp::TempFile` 生成 `-filelist`）：
+`Domain::Tool` 严禁 include `Core/Logging/LogManager.h` 或直调 `LogManager::instance()`，一律通过传入的 `taskCtx` 派生隐藏工具子任务（`ResourceCompilerTool` 批量编译 >1 文件时自适应使用 `Core::Temp::TempFile` 生成 `-filelist`）：
 
 ```cpp
 // 1. 通过父阶段 TaskLoggingContext 派生隐藏工具子任务（内部自动启动并在父任务记录 [EXEC]）
