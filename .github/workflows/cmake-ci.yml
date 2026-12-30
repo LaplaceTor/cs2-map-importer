@@ -2,9 +2,6 @@ name: Build CMake CI
 
 on:
   push:
-    branches-ignore:
-      - main
-      - python
     paths-ignore: 
         - '*.md'
   workflow_dispatch:
